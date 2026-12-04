@@ -36,7 +36,7 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
     const r = await fetch("/api/import", { method: "POST", headers: { Authorization: `Bearer ${await bearer()}` }, body: fd }); setPrev(await r.json()); if (!dry) loadTl();
   }
   const num = (v: string) => parseFloat(v.replace(",", ".")) || 0;
-  return <div className="card"><h2>{p.contacts?.name}: {p.title}</h2>
+  return <div className="card">
     <h3>Orçamento por metro linear</h3><div className="sc"><table><tbody>
       <tr><th>Ambiente</th><th>Metros lineares</th><th>Acabamento</th><th>Ferragem premium</th><th>LED</th><th>Gavetas</th><th>Preço</th></tr>
       {rooms.map((r, i) => <tr key={i}>
