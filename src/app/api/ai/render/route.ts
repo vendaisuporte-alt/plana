@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
   const job = await sb.from("ai_jobs").insert({ id, org_id, project_id: f.get("project_id") || null, kind: mask ? "inpaint" : "img2img", provider: p.name, prompt }).select("id").single();
   if (job.error) return NextResponse.json({ error: job.error.message }, { status: 403 });
   try {
-    const out = await p.edit({ image: new Uint8Array(await photo.arrayBuffer()), mask: mask ? new Uint8Array(await mask.arrayBuffer()) : undefined,
+    const out = await p.edit({ image: new Uint8Array(await photo.arrayBuffer()), mask: mask ? new Uint8Array(await mask.arrayBuffer()) : undefined, strength: Number(f.get("strength")) || 0.6,
       prompt: `photo of a real room with custom built-in cabinetry, ${prompt}, realistic, natural light` });
     const path = `${org_id}/renders/${id}.png`;
     const up = await sb.storage.from("project-files").upload(path, out, { contentType: "image/png" });
