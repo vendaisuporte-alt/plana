@@ -16,7 +16,7 @@ Sistema operacional para marcenaria de móveis planejados. Next.js 15 + Supabase
 8. **Primeiro uso:** abra o endereço da Vercel, "Criar conta", entre, nomeie a marcenaria. Em *Resultados* defina o custo da hora e, em um projeto, ajuste a "Tabela de custos da empresa".
 
 ## Teste rápido (10 minutos)
-Novo lead, abrir o projeto, montar orçamento, "Gerar proposta com link", abrir o link numa aba anônima e aprovar. Depois: "Abrir no projetista 3D", montar módulos, "Salvar projeto", "Enviar peças e corte ao projeto", voltar ao projeto e em Compras usar "Gerar chapas do plano de corte". Por fim "Render com IA".
+Novo lead, abrir o projeto, montar orçamento, "Gerar proposta com link", abrir o link numa aba anônima e aprovar. Depois: "Abrir no projetista 3D", montar módulos, "Salvar projeto", "Enviar peças e corte ao projeto", voltar ao projeto e em Compras usar "Gerar chapas do plano de corte". Por fim "Render realista" (sem IA) e, se quiser, "Render com IA".
 
 ## Projetista 3D
 - Página estática `public/projetista.html`, aberta dentro de `/app/projetista?project=<id>`. Ela conversa com o app por `postMessage` (mesma origem) e quem grava no banco é o app.
@@ -24,12 +24,15 @@ Novo lead, abrir o projeto, montar orçamento, "Gerar proposta com link", abrir 
 - Valores de chapa, ferragem e mão de obra são de exemplo (`ACAB`, `FERR`, e campos em "Materiais e custos"): calibre antes de vender.
 - **Enviar peças** cria um registro de importação com origem `projetista` (substitui o anterior do mesmo projeto) e o plano de corte usado por Compras.
 - **Gerar proposta** cria uma nova versão com os módulos como linhas. Editar essa proposta na calculadora por metro linear não reconstrói os módulos: refaça no projetista.
-- **Render com IA:** envia um print 512 x 384 do 3D para `/api/ai/render` (Cloudflare SD 1.5 img2img). Os três modos mudam a intensidade. É ilustração: pode alterar puxadores, divisões e proporções.
+- **Render realista (sem IA):** roda no navegador, usa o ângulo atual do 3D e soma dezenas de passadas (sombra suave, oclusão ambiente, reflexo no piso). Qualidades Rápido, Padrão e Ultra. "Salvar no projeto" grava o JPG no bucket `project-files`. Não usa cota de IA nem a Cloudflare.
+- **Identidade visual:** o CSS de `public/projetista.html` repete os tokens de `src/app/globals.css`. Se mudar as cores ou fontes da plataforma, mude nos dois.
+- **Render com IA:** envia um print 512 x 384 do 3D para `/api/ai/render` (Cloudflare img2img, com fallback entre modelos, ver ROADMAP). Os três modos mudam a intensidade. É ilustração: pode alterar puxadores, divisões e proporções.
 
 ## Problemas comuns
 - **Build falha na Vercel:** o projeto não foi compilado antes da entrega. `next.config.mjs` ignora erros de tipo e lint para o primeiro deploy; se ainda assim falhar, envie o log. Depois do primeiro deploy estável, remova essas duas opções.
 - **"new row violates row-level security":** o usuário não pertence à empresa. Crie a empresa na primeira tela ou aceite o convite.
 - **Login volta para /login ou 401 nas APIs:** variáveis `NEXT_PUBLIC_SUPABASE_*` ausentes ou erradas na Vercel (faça Redeploy depois de mudar).
+- **Render com IA dá `cloudflare 403 ... code 5018 ... not allowed to access @cf/runwayml/...`:** o modelo foi retirado da sua conta pela Cloudflare; não é problema de token. O app já tenta outros modelos (`CF_IMG2IMG_MODELS` define a lista). Se todos falharem, use o "Render realista".
 - **Render dá erro 4xx/5xx:** confira `CF_ACCOUNT_ID`, o token (permissão Workers AI) e o limite diário gratuito. O nome do parâmetro de imagem do modelo (`image_b64`) deve ser conferido na documentação atual da Cloudflare (`src/lib/ai/index.ts`).
 - **Foto não sobe:** o bucket `project-files` é criado pelo SQL; se o SQL falhou no meio, crie o bucket privado com esse nome e rode de novo só a parte das policies.
 - **Importador não reconhece colunas:** ajuste `ALIASES` em `src/lib/import/index.ts` ou envie `mapping`; precisa de um export real do Promob, Mobuss ou SketchUp para calibrar.
@@ -37,5 +40,5 @@ Novo lead, abrir o projeto, montar orçamento, "Gerar proposta com link", abrir 
 ## Limites atuais
 - Vercel Hobby é para uso não comercial: troque para Pro antes de cobrar ou operar com dados reais.
 - Papéis (vendedor, projetista, produção, montador) ainda não restringem dados; só controlam equipe e custo da hora.
-- Sem PDF, sem cobrança automática, sem WhatsApp, sem cantos em L no projetista.
+- Sem PDF, sem cobrança automática, sem WhatsApp, sem cantos em L no projetista. O que vem a seguir está no `ROADMAP.md`.
 - Dados dos clientes (fotos, telefones) são pessoais: obtenha consentimento e defina retenção (LGPD).

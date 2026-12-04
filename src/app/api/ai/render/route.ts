@@ -14,8 +14,10 @@ export async function POST(req: NextRequest) {
   try {
     const out = await p.edit({ image: new Uint8Array(await photo.arrayBuffer()), mask: mask ? new Uint8Array(await mask.arrayBuffer()) : undefined, strength: Number(f.get("strength")) || 0.6,
       prompt: `photo of a real room with custom built-in cabinetry, ${prompt}, realistic, natural light` });
-    const path = `${org_id}/renders/${id}.png`;
-    const up = await sb.storage.from("project-files").upload(path, out, { contentType: "image/png" });
+    // Alguns modelos devolvem JPEG, outros PNG: detecta pelos primeiros bytes para gravar com a extensão certa.
+    const jpeg = out[0] === 0xff && out[1] === 0xd8, ext = jpeg ? "jpg" : "png";
+    const path = `${org_id}/renders/${id}.${ext}`;
+    const up = await sb.storage.from("project-files").upload(path, out, { contentType: jpeg ? "image/jpeg" : "image/png" });
     if (up.error) throw new Error(up.error.message);
     await sb.from("ai_jobs").update({ status: "ok", output_path: path }).eq("id", id);
     const url = (await sb.storage.from("project-files").createSignedUrl(path, 3600)).data?.signedUrl;
