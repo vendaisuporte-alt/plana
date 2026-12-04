@@ -6,7 +6,7 @@ import { useOrg } from "@/lib/useOrg";
 
 // Hospeda public/projetista.html em um iframe e grava no Supabase o que ele envia (postMessage, mesma origem).
 export default function Projetista() {
-  const { org, ready } = useOrg(); const fr = useRef<HTMLIFrameElement>(null); const [pid, setPid] = useState(""); const [title, setTitle] = useState("");
+  const { org, ready } = useOrg(); const fr = useRef<HTMLIFrameElement>(null); const [pid, setPid] = useState(""); const [title, setTitle] = useState(""); const [h, setH] = useState(1100);
   useEffect(() => { setPid(new URLSearchParams(location.search).get("project") ?? ""); }, []);
   useEffect(() => {
     if (!org || !pid) return;
@@ -18,6 +18,7 @@ export default function Projetista() {
     async function onMsg(e: MessageEvent) {
       if (e.origin !== location.origin || e.source !== fr.current?.contentWindow) return;
       const d = e.data ?? {};
+      if (d.t === "size") { if (Number.isFinite(d.h)) setH(Math.max(700, Math.ceil(d.h) + 8)); return; }
       if (d.t === "ready") { const r = await db().from("designs").select("data").eq("project_id", pid).maybeSingle(); if (r.data) post({ t: "load", design: r.data.data }); return; }
       if (d.t === "save") { say((await saveDesign(d.design)) ?? "Projeto salvo."); return; }
       if (d.t === "parts") {
@@ -41,6 +42,16 @@ export default function Projetista() {
         await db().from("projects").update({ value: q.total }).eq("id", pid); await ev("orcamento", `Proposta v${v + 1} gerada pelo projetista 3D`);
         say(`Proposta v${v + 1} criada. Abra o projeto no funil, aba Orçamento, para copiar o link do cliente (prazo padrão de 45 dias úteis).`); return;
       }
+      if (d.t === "renderlocal") {
+        // Render realista feito no navegador (sem IA): sobe o JPG para o mesmo bucket e registra no histórico do projeto.
+        if (!(d.blob instanceof Blob)) return say("Imagem inválida.");
+        const id = crypto.randomUUID(), path = `${org}/renders/${id}.jpg`;
+        const up = await db().storage.from("project-files").upload(path, d.blob, { contentType: "image/jpeg" });
+        if (up.error) return say(up.error.message);
+        await db().from("ai_jobs").insert({ id, org_id: org, project_id: pid, kind: "render-realista", provider: "plana-local", prompt: String(d.q ?? ""), output_path: path, status: "ok" });
+        await ev("render", "Render realista salvo (gerado no navegador, sem IA)");
+        say("Render salvo no projeto."); return;
+      }
       if (d.t === "render") {
         if (!d.image) return say("3D indisponível neste navegador.");
         const blob = await (await fetch(d.image)).blob(), fd = new FormData();
@@ -54,6 +65,8 @@ export default function Projetista() {
   }, [org, pid]);
   if (!ready) return <div className="w">Carregando…</div>;
   if (!pid) return <div className="w"><p>Abra o projetista a partir de um projeto no <Link href="/app">funil</Link>.</p></div>;
-  return <div className="w"><p><Link href="/app">Voltar ao funil</Link> <b>{title}</b></p>
-    <iframe ref={fr} src="/projetista.html" title="Projetista 3D" style={{ width: "100%", height: "calc(100vh - 120px)", minHeight: 760, border: "1px solid var(--line)" }} /></div>;
+  // Mesmo cabeçalho das outras telas (.back + .ph). O iframe cresce com o conteúdo, então não há barra de rolagem dentro da página.
+  return <div className="w"><Link href="/app" className="back">← Voltar ao funil</Link>
+    <div className="ph"><div><h1>Projetista 3D</h1><p>{title}</p></div></div>
+    <iframe ref={fr} src="/projetista.html" title="Projetista 3D" style={{ width: "100%", height: h, border: 0, display: "block", background: "transparent" }} /></div>;
 }
