@@ -3,58 +3,96 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>PLANA Projetista (protótipo)</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=Instrument+Sans:wght@400;500;600&display=swap">
+<title>PLANA Projetista</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
-:root{--bg:#eef0ec;--card:#fafbf8;--ink:#17201e;--mut:#667370;--line:#d5dad5;--acc:#1d6b64;--amb:#d89b1d;--warn:#b3392b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121917;--card:#1a2321;--ink:#e8eeea;--mut:#93a29d;--line:#2c3835;--acc:#4fb3a9;--amb:#e6b04a;--warn:#e1705f;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#121917;--card:#1a2321;--ink:#e8eeea;--mut:#93a29d;--line:#2c3835;--acc:#4fb3a9;--amb:#e6b04a;--warn:#e1705f;color-scheme:dark}
-html{scroll-padding-top:env(safe-area-inset-top,0px)}
+/* Mesmos tokens de src/app/globals.css: se mudar lá, mude aqui. */
+:root{--bg:#fff;--card:#fff;--ink:#0f172a;--mut:#6b7280;--faint:#9ca3af;--line:#ececef;--soft:#f5f5f7;--btn:#0f172a;--btnink:#fff;--bad:#b3392b;--ok:#15803d;--ring:rgba(15,23,42,.14);--sh:0 1px 2px rgba(16,24,40,.04);
+--sans:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0d12;--card:#11141b;--ink:#eef0f4;--mut:#8d94a3;--faint:#5d6473;--line:#1e232d;--soft:#151922;--btn:#eef0f4;--btnink:#0b0d12;--bad:#e8806f;--ok:#5fc08a;--ring:rgba(238,240,244,.18);--sh:none;color-scheme:dark}}
 *,*::before,*::after{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Instrument Sans",system-ui,sans-serif}
-h1,h2,h3{font-family:"Bricolage Grotesque","Instrument Sans",system-ui,sans-serif;margin:0 0 6px}h1{font-size:22px}h3{font-size:15px}
-header{padding:12px 14px 0}header p{margin:2px 0 0;color:var(--mut)}
-.app{display:grid;grid-template-columns:320px minmax(0,1fr);gap:12px;padding:12px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:12px;margin-bottom:12px}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
-button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:4px;padding:5px 10px;cursor:pointer}
-button.on{background:var(--acc);color:#fff;border-color:var(--acc)}button.p{border-color:var(--acc);color:var(--acc)}
-.f{display:grid;grid-template-columns:1fr 1fr;gap:8px}.f label{display:block;color:var(--mut);font-size:12px}
-input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:5px 7px;width:100%}
-#cv{height:360px;background:var(--bg);border:1px solid var(--line);border-radius:4px;touch-action:none;cursor:grab;overflow:hidden}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.55 var(--sans);-webkit-font-smoothing:antialiased;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+h1,h2,h3{margin:0 0 8px;letter-spacing:-.015em;font-weight:600}h1{font-size:28px;letter-spacing:-.025em;line-height:1.15}h3{font-size:15px}
+p{margin:0 0 10px}
+header{padding:28px 20px 0}header p{margin:6px 0 0;color:var(--mut)}
+.emb header{display:none}
+.m{color:var(--mut);font-size:13px}
+.lbl{font:500 10.5px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin:0 0 14px}
+.app{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;padding:0 0 40px;align-items:start}
+body:not(.emb) .app{padding:16px 20px 40px}
+aside,main{min-width:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:14px;box-shadow:var(--sh)}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;width:100%;min-height:40px;transition:border-color .15s,box-shadow .15s}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0 3px var(--ring)}
+input[type=checkbox]{width:18px;min-height:18px;accent-color:var(--ink)}
+button{font:inherit;font-weight:500;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 16px;min-height:40px;cursor:pointer;transition:opacity .15s,background .15s}
+button:hover{background:var(--soft)}button:disabled{opacity:.4;cursor:not-allowed}
+button.p{background:var(--btn);color:var(--btnink);border-color:var(--btn)}button.p:hover{opacity:.88;background:var(--btn)}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:center}
+.chips button{min-height:36px;padding:6px 14px}
+.chips button.on{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
+.chips select{width:auto;min-height:36px}
+.f{display:grid;grid-template-columns:1fr 1fr;gap:12px}.f label{display:flex;flex-direction:column;gap:6px;color:var(--mut);font-size:13px;font-weight:500}
+.f label.ck{flex-direction:row;align-items:center;gap:8px;grid-column:1/3;color:var(--ink)}
+#bar{display:none;gap:8px;flex-wrap:wrap;align-items:center;padding:0 0 16px}
+#st{font-size:13px;color:var(--mut)}
+#cv{width:100%;aspect-ratio:16/10;max-height:680px;background:var(--soft);border:1px solid var(--line);border-radius:14px;touch-action:none;cursor:grab;overflow:hidden;margin-bottom:12px;position:relative}
 #cv canvas{display:block}
-.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:10px 0}
-.kpi div{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:8px}.kpi small{color:var(--mut)}.kpi b{display:block;font:700 20px "Bricolage Grotesque",system-ui,sans-serif}
-.sc{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{padding:5px 6px;text-align:left;border-bottom:1px solid var(--line);font-size:13px}th{color:var(--mut);font-weight:600}
-.warn{border-left:3px solid var(--warn);padding:2px 8px;margin:4px 0;color:var(--warn)}
-.l div{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px dashed var(--line)}
-.sh{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}.sh svg{width:100%;height:auto;background:var(--bg);border:1px solid var(--line)}
-.m{color:var(--mut);font-size:12px}
-@media(max-width:820px){.app{grid-template-columns:1fr}#cv{height:300px}}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:0 0 14px}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:var(--sh)}
+.kpi small{display:block;font:500 10.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
+.kpi b{display:block;font-size:24px;font-weight:600;letter-spacing:-.02em;margin-top:10px}
+.tabs{display:flex;gap:22px;border-bottom:1px solid var(--line);margin-bottom:14px;overflow-x:auto}
+.tabs button{background:none;color:var(--mut);border:0;border-bottom:2px solid transparent;border-radius:0;padding:10px 0;min-height:0;white-space:nowrap}
+.tabs button.on{color:var(--ink);border-color:var(--ink)}.tabs button:hover{background:none;color:var(--ink)}
+.sc{overflow-x:auto}table{width:100%;border-collapse:collapse}
+th{font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mut);text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:11px 12px;border-bottom:1px solid var(--line);text-align:left;font-size:13.5px}tbody tr:last-child td{border-bottom:0}
+.warn{border-left:3px solid var(--bad);padding:2px 10px;margin:6px 0;color:var(--bad)}
+.l div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}.l div:last-child{border-bottom:0}
+.sh{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;margin-bottom:14px}.sh svg{width:100%;height:auto;background:var(--soft);border:1px solid var(--line);border-radius:10px;color:var(--ink)}
+.rbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.rbar select{width:auto}
+.rbar .sep{width:1px;height:26px;background:var(--line);margin:0 6px}
+#rprog{margin-top:10px;min-height:20px;font-size:13px;color:var(--mut)}
+#rprog i{display:block;height:4px;border-radius:99px;background:var(--soft);margin-top:8px;overflow:hidden}#rprog i b{display:block;height:100%;background:var(--ink);width:0;transition:width .2s}
+#rd img{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line);margin-top:14px}
+#rd .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+a.btn{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:500}
+a.btn:hover{background:var(--soft)}
+@media(max-width:980px){.app{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
-<header><h1>PLANA Projetista</h1><p>Protótipo: monte balcões, torres, roupeiros, aéreos e mais, veja em 3D e receba peças, ferragens, plano de corte e preço automáticos.</p></header>
-<div id="bar" style="display:none;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 14px 0"><button class="p" onclick="send('save')">Salvar projeto</button><button class="p" onclick="send('parts')">Enviar peças e corte ao projeto</button><button class="p" onclick="send('quote')">Gerar proposta com este preço</button><select id="str" style="width:auto"><option value="0.45">Render fiel ao 3D</option><option value="0.6" selected>Render equilibrado</option><option value="0.75">Render mais foto</option></select><button class="p" onclick="send('render')">Render com IA</button><span id="st" class="m"></span></div>
-<div id="rd" style="padding:8px 14px 0"></div>
+<header><h1>PLANA Projetista</h1><p>Monte balcões, torres, roupeiros, aéreos e mais, veja em 3D e receba peças, ferragens, plano de corte e preço automáticos.</p></header>
+<div id="bar"><button class="p" onclick="send('save')">Salvar projeto</button><button onclick="send('parts')">Enviar peças e corte ao projeto</button><button onclick="send('quote')">Gerar proposta com este preço</button><span id="st"></span></div>
 <div class="app">
 <aside>
-<div class="card"><h3>Módulos</h3><div class="chips" id="chips"></div>
-<div class="chips"><select id="addsel" style="width:auto"></select><button class="p" onclick="add($('#addsel').value)">Adicionar</button><button onclick="del()">Remover</button></div>
+<div class="card"><div class="lbl">Módulos</div><div class="chips" id="chips"></div>
+<div class="chips"><select id="addsel"></select><button onclick="add($('#addsel').value)">Adicionar</button><button onclick="del()">Remover</button></div>
 <div class="f" id="form"></div></div>
-<div class="card"><h3>Materiais e custos</h3><div class="f" id="glob"></div><p class="m">Valores de exemplo. Calibre com os custos reais da sua marcenaria.</p></div>
+<div class="card"><div class="lbl">Materiais e custos</div><div class="f" id="glob"></div><p class="m" style="margin-top:12px">Valores de exemplo. Calibre com os custos reais da sua marcenaria.</p></div>
 </aside>
-<main style="min-width:0">
-<div id="cv" aria-label="Visualização 3D, arraste para girar"></div>
+<main>
+<div id="cv" aria-label="Visualização 3D, arraste para girar, role para aproximar"></div>
 <div class="kpi" id="kpi"></div>
-<div class="chips"><button id="t-pecas" onclick="tb('pecas')">Peças e ferragens</button><button id="t-corte" onclick="tb('corte')">Plano de corte</button><button id="t-preco" onclick="tb('preco')">Preço</button><button onclick="snap()">Imagem 3D para IA</button></div>
+<div class="card" id="rcard"><div class="lbl">Render</div>
+<div class="rbar"><button class="p" id="rbtn" onclick="realRender()">Render realista</button><select id="rq" aria-label="Qualidade do render"><option value="1280,24">Rápido (1280 px)</option><option value="1920,64" selected>Padrão (1920 px)</option><option value="2560,128">Ultra (2560 px)</option></select>
+<span class="sep"></span><button onclick="send('render')">Render com IA</button><select id="str" aria-label="Fidelidade da IA"><option value="0.45">IA fiel ao 3D</option><option value="0.6" selected>IA equilibrada</option><option value="0.75">IA mais foto</option></select><button onclick="snap()">Capturar imagem 3D</button></div>
+<p class="m" style="margin:10px 0 0">O render realista é feito aqui mesmo, sem IA: texturas, sombras suaves, reflexos e iluminação calculados no seu aparelho, usando o ângulo que você deixou no 3D. A IA é opcional e só inventa detalhes em cima do 3D.</p>
+<div id="rprog"></div><div id="rd"></div></div>
+<div class="tabs"><button id="t-pecas" onclick="tb('pecas')">Peças e ferragens</button><button id="t-corte" onclick="tb('corte')">Plano de corte</button><button id="t-preco" onclick="tb('preco')">Preço</button></div>
 <div class="card" id="snap" style="display:none"></div>
 <div class="card" id="tab"></div>
 </main>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
 <script>const $=s=>document.querySelector(s),R=n=>n.toLocaleString("pt-BR",{style:"currency",currency:"BRL",maximumFractionDigits:0});
-const ACAB={"Branco TX":{m2:52,c:0xf1f1ec},"Amadeirado":{m2:78,c:0xb98b5e},"Laca ou PU":{m2:210,c:0x3f5b4a}};
+const ACAB={"Branco TX":{m2:52,c:0xf1f1ec,k:"mel"},"Amadeirado":{m2:78,c:0xb98b5e,k:"wood"},"Laca ou PU":{m2:210,c:0x3f5b4a,k:"laca"}};
 const FERR={padrao:{dob:6,cor:22,pux:15,pe:5,sup:25,kit:180,bar:18},premium:{dob:18,cor:65,pux:15,pe:5,sup:25,kit:320,bar:35}};
 const FN={dob:"Dobradiças",cor:"Corrediças (par)",pux:"Puxadores",pe:"Pés reguláveis",sup:"Suportes de aéreo (par)",kit:"Kit trilho de correr",bar:"Barra de cabideiro"};
 const SW=2750,SH=1840,K=4,SM2=SW*SH/1e6;
@@ -128,8 +166,8 @@ function calc(){
 const views={
   pecas:c=>`${c.X.map(x=>`<div class="warn">${x}</div>`).join("")||'<p class="m">Nenhum alerta de regra.</p>'}
   <div class="sc"><table><tr><th>Módulo</th><th>Peça</th><th>Medida (mm)</th><th>Qtd</th><th>Material</th></tr>${c.all.map(p=>`<tr><td>${p.mod}</td><td>${p.nome}</td><td>${p.w} x ${p.h}</td><td>${p.q}</td><td>${key(p.mat)}</td></tr>`).join("")}</table></div>
-  <h3 style="margin-top:12px">Ferragens</h3><div class="l">${Object.keys(c.H).filter(k=>c.H[k]).map(k=>`<div><span>${FN[k]}: ${c.H[k]}</span><span>${R(c.H[k]*FERR[G.ferr][k])}</span></div>`).join("")}<div><span>Fita de borda: ${c.meters.toFixed(1)} m</span><span>${R(c.fita)}</span></div></div>`,
-  corte:c=>c.groups.map(x=>`<h3>${x.k}: ${x.sheets.length} chapa(s), aproveitamento ${(x.util*100).toFixed(0)}%</h3><div class="sh">${x.sheets.map(s=>`<svg viewBox="0 0 ${SW} ${SH}">${s.map(p=>`<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" fill="#1d6b64" fill-opacity=".75" stroke="#fff" stroke-width="6"/>`).join("")}</svg>`).join("")}</div>`).join("")+'<p class="m">Encaixe por faixas, sem rotação por veio. Serve para estimar chapas; a otimização fina vem depois.</p>',
+  <div class="lbl" style="margin:18px 0 6px">Ferragens</div><div class="l">${Object.keys(c.H).filter(k=>c.H[k]).map(k=>`<div><span>${FN[k]}: ${c.H[k]}</span><span>${R(c.H[k]*FERR[G.ferr][k])}</span></div>`).join("")}<div><span>Fita de borda: ${c.meters.toFixed(1)} m</span><span>${R(c.fita)}</span></div></div>`,
+  corte:c=>c.groups.map(x=>`<div class="lbl">${x.k}: ${x.sheets.length} chapa(s), aproveitamento ${(x.util*100).toFixed(0)}%</div><div class="sh">${x.sheets.map(s=>`<svg viewBox="0 0 ${SW} ${SH}">${s.map(p=>`<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" fill="currentColor" fill-opacity=".72" stroke="var(--bg)" stroke-width="6"/>`).join("")}</svg>`).join("")}</div>`).join("")+'<p class="m">Encaixe por faixas, sem rotação por veio. Serve para estimar chapas; a otimização fina vem depois.</p>',
   preco:c=>{const L=(a,b)=>`<div><span>${a}</span><span>${b}</span></div>`;if(isNaN(c.preco))return"<p>Os percentuais somam mais de 95%.</p>";
     return`<div class="l">${L("Chapas ("+c.chapas+")",R(c.mat))}${L("Ferragens",R(c.fer))}${L("Fita de borda",R(c.fita))}${L("Mão de obra ("+c.pieces+" peças, "+M.length+" módulos)",R(c.mo))}${L("<b>Custo direto</b>",`<b>${R(c.custo)}</b>`)}
     ${L("Impostos",R(c.preco*G.im/100))}${L("Comissão do arquiteto (RT)",R(c.preco*G.rt/100))}${L("Comissão do vendedor",R(c.preco*G.vd/100))}${L("Margem líquida",R(c.preco*G.mg/100))}${L("<b>Preço final</b>",`<b>${R(c.preco)}</b>`)}${L("Referência por metro linear de módulos ("+c.ml.toFixed(1)+" m)",R(c.preco/c.ml))}</div>`}
@@ -148,9 +186,9 @@ function ui(){
   $("#chips").innerHTML=M.map(m=>`<button class="${m.id==sel?"on":""}" onclick="sel=${m.id};ui()">${lab(m)}</button>`).join("");
   const m=cur(),c=CAT[m.tipo];
   $("#form").innerHTML=fl(m).map(([k,l,a,b])=>`<label>${l}<input type="number" value="${m[k]}" oninput="setM('${k}',this.value,${a},${b},0)" onchange="setM('${k}',this.value,${a},${b},1)"></label>`).join("")
-   +(c.correr!==undefined?`<label><input type="checkbox" style="width:auto" ${m.correr?"checked":""} onchange="setM('correr',this.checked?1:0,0,1,1)"> Portas de correr</label>`:"")
-   +(c.cab!==undefined?`<label><input type="checkbox" style="width:auto" ${m.cab?"checked":""} onchange="setM('cab',this.checked?1:0,0,1,1)"> Barra de cabideiro</label>`:"")
-   +(c.custom?`<label style="grid-column:1/3">Peças (uma por linha: nome;largura;altura;qtd;material corpo, porta ou fundo)<textarea rows="5" style="width:100%" oninput="cur().pecas=this.value;refresh()">${m.pecas}</textarea></label>`:"");
+   +(c.correr!==undefined?`<label class="ck"><input type="checkbox" ${m.correr?"checked":""} onchange="setM('correr',this.checked?1:0,0,1,1)"> Portas de correr</label>`:"")
+   +(c.cab!==undefined?`<label class="ck"><input type="checkbox" ${m.cab?"checked":""} onchange="setM('cab',this.checked?1:0,0,1,1)"> Barra de cabideiro</label>`:"")
+   +(c.custom?`<label style="grid-column:1/3">Peças (uma por linha: nome;largura;altura;qtd;material corpo, porta ou fundo)<textarea rows="5" oninput="cur().pecas=this.value;refresh()">${m.pecas}</textarea></label>`:"");
   const so=(o,v)=>Object.keys(o).map(k=>`<option ${k==v?"selected":""}>${k}</option>`).join("");
   const nf=(k,l)=>`<label>${l}<input type="number" step="any" value="${G[k]}" oninput="setG('${k}',this.value)"></label>`;
   $("#glob").innerHTML=`<label>Corpo<select onchange="setG('ac',this.value,1)">${so(ACAB,G.ac)}</select></label><label>Frentes<select onchange="setG('pc',this.value,1)">${so(ACAB,G.pc)}</select></label>
@@ -161,14 +199,95 @@ function setM(k,v,a,b,fin){const x=Math.round(+v);if(isNaN(x))return;if(fin){cur
 function setG(k,v,s){G[k]=s?v:(+v||0);refresh()}
 function add(tp){const m=mkM(tp);M.push(m);sel=m.id;fit=true;ui()}
 function del(){if(M.length>1){M=M.filter(m=>m.id!=sel);sel=M[0].id;fit=true;ui()}}
-function snap(){if(!rd)return;const cv=$("#cv"),w=cv.clientWidth,h=cv.clientHeight;rd.setSize(512,384,false);cam.aspect=512/384;cam.updateProjectionMatrix();render();const u=rd.domElement.toDataURL("image/png");
-  rd.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();render();const e=$("#snap");e.style.display="block";
-  e.innerHTML=`<img src="${u}" alt="Imagem 3D do projeto" width="512" height="384" style="max-width:100%;height:auto"><p class="m">Imagem de 512 x 384 para a IA. Toque e segure (ou clique com o botão direito) para salvar, e use o script de render da Cloudflare.</p>`}
-let sc,cam,rd,g3,th=.45,ph=1.3,rad=3.2,tg;
+function snap(){if(!rd)return;const u=shot(),e=$("#snap");e.style.display="block";
+  e.innerHTML=`<img src="${u}" alt="Imagem 3D do projeto" style="max-width:100%;height:auto;border-radius:10px"><p class="m" style="margin-top:8px">Imagem de 512 x 320 usada como base do render com IA. Clique com o botão direito (ou toque e segure) para salvar.</p>`}
+
+/* ============ 3D: materiais, cena e render ============
+   Duas camadas:
+   1) Visualização em tempo real (viewport): materiais PBR com textura procedural, luz ambiente de estúdio e uma sombra.
+   2) Render realista (botão "Render realista"): roda no navegador, sem IA. Faz dezenas de passadas somando luz de sol,
+      luz de céu (oclusão ambiente real), borda suavizada e reflexo planar no piso. Ver ROADMAP.md para as próximas etapas. */
+let sc,cam,rd,g3,th=.45,ph=1.3,rad=3.2,tg,vsun;
+let DIR;const TILE=.9,MT={};
+function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function canvasTex(w,h,draw,srgb){const c=document.createElement("canvas");c.width=w;c.height=h;draw(c.getContext("2d"),w,h);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;if(srgb)t.encoding=THREE.sRGBEncoding;t.cv=c;return t}
+function noiseLayer(x,w,h,amp,r){const d=x.getImageData(0,0,w,h),p=d.data;for(let i=0;i<p.length;i+=4){const n=(r()-.5)*amp;p[i]+=n;p[i+1]+=n;p[i+2]+=n}x.putImageData(d,0,0)}
+function grayFrom(c){const o=document.createElement("canvas");o.width=c.width;o.height=c.height;const x=o.getContext("2d"),d=c.getContext("2d").getImageData(0,0,c.width,c.height),p=d.data;
+  for(let i=0;i<p.length;i+=4){p[i]=p[i+1]=p[i+2]=.3*p[i]+.59*p[i+1]+.11*p[i+2]}x.putImageData(d,0,0);
+  const t=new THREE.CanvasTexture(o);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;return t}
+const hex=c=>"#"+new THREE.Color(c).getHexString();
+function woodCanvas(x,w,h,col,seed){const r=rng(seed);x.fillStyle=hex(col);x.fillRect(0,0,w,h);
+  // faixas largas de tom (variação entre lâminas)
+  for(let i=0;i<10;i++){const bx=r()*w,bw=60+r()*200;x.fillStyle=`rgba(${r()<.5?"70,42,20":"255,238,210"},${.025+r()*.05})`;for(const o of[-w,0,w])x.fillRect(bx+o,0,bw,h)}
+  // veios: linhas longas, quase retas, bem finas e de baixo contraste
+  for(let i=0;i<3200;i++){const bx=r()*w,lw=.35+r()*.8,amp=.5+r()*2.4,p0=r()*6.283,dark=r()<.62;
+    x.strokeStyle=dark?`rgba(78,46,22,${.01+r()*.035})`:`rgba(255,244,225,${.008+r()*.025})`;x.lineWidth=lw;
+    for(const o of[-w,0,w]){x.beginPath();for(let y=0;y<=h;y+=64){const px=bx+o+Math.sin(y/h*6.283+p0)*amp;y?x.lineTo(px,y):x.moveTo(px,y)}x.stroke()}}
+  // poucas marcas mais escuras (poros/veio forte)
+  for(let i=0;i<70;i++){const bx=r()*w,y0=r()*h,len=80+r()*260;x.strokeStyle=`rgba(70,40,18,${.03+r()*.05})`;x.lineWidth=.6+r()*1.0;x.beginPath();x.moveTo(bx,y0);x.lineTo(bx+(r()-.5)*3,y0+len);x.stroke()}
+  noiseLayer(x,w,h,5,r)}
+function floorCanvas(x,w,h,seed){const r=rng(seed),n=2,s=w/n;
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){const v=112+r()*14|0;x.fillStyle=`rgb(${v},${v-2},${v-7})`;x.fillRect(i*s,j*s,s,s);
+    for(let k=0;k<5;k++){x.strokeStyle=`rgba(120,115,108,${.03+r()*.06})`;x.lineWidth=1+r()*2;x.beginPath();x.moveTo(i*s+r()*s,j*s);x.bezierCurveTo(i*s+r()*s,j*s+s*.3,i*s+r()*s,j*s+s*.6,i*s+r()*s,j*s+s);x.stroke()}}
+  x.fillStyle="rgb(74,71,67)";for(let i=0;i<=n;i++){x.fillRect(i*s-2,0,4,h);x.fillRect(0,i*s-2,w,4)}
+  noiseLayer(x,w,h,6,r)}
+// Materiais dos móveis (por nome do acabamento) e do ambiente (por chave). Tudo em cache: texturas são caras de gerar.
+function matOf(name){if(MT[name])return MT[name];const a=ACAB[name];let m;
+  if(a.k=="wood"){const t=canvasTex(1024,1024,(x,w,h)=>woodCanvas(x,w,h,a.c,11),1);m=new THREE.MeshStandardMaterial({map:t,bumpMap:grayFrom(t.cv),bumpScale:.12,roughness:.5,metalness:0})}
+  else if(a.k=="laca"){m=new THREE.MeshPhysicalMaterial({color:a.c,roughness:.42,clearcoat:.85,clearcoatRoughness:.12})}
+  else{const t=canvasTex(512,512,(x,w,h)=>{x.fillStyle=hex(a.c);x.fillRect(0,0,w,h);noiseLayer(x,w,h,9,rng(5))},1);m=new THREE.MeshStandardMaterial({map:t,bumpMap:grayFrom(t.cv),bumpScale:.2,roughness:.62})}
+  m.envMapIntensity=.6;return MT[name]=m}
+function om(k){if(MT[k])return MT[k];let m;
+  if(k=="metal")m=new THREE.MeshStandardMaterial({color:0x202225,metalness:.85,roughness:.38});
+  else if(k=="fundo")m=new THREE.MeshStandardMaterial({color:0xd9d5cd,roughness:.85});
+  else if(k=="rod")m=new THREE.MeshStandardMaterial({color:0x26272a,roughness:.7});
+  else if(k=="wall")m=new THREE.MeshStandardMaterial({color:0xd8d4cc,roughness:.95});
+  else if(k=="skirt")m=new THREE.MeshStandardMaterial({color:0xe9e6e0,roughness:.6});
+  else{const t=canvasTex(1024,1024,(x,w,h)=>floorCanvas(x,w,h,7),1);m=new THREE.MeshStandardMaterial({map:t,bumpMap:grayFrom(t.cv),bumpScale:.08,roughness:.22})}
+  m.envMapIntensity=.6;return MT[k]=m}
+// Luz de ambiente de estúdio (janela à esquerda, luz de teto, softbox frontal), usada nos reflexos e na luz difusa.
+function envTex(r){const s=new THREE.Scene();
+  s.add(new THREE.Mesh(new THREE.BoxGeometry(12,6,12),new THREE.MeshBasicMaterial({color:0x8d8b86,side:THREE.BackSide})));
+  const P=(w,h,x,y,z,rx,ry,i,c)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:new THREE.Color(c).multiplyScalar(i),side:THREE.DoubleSide}));m.position.set(x,y,z);m.rotation.set(rx,ry,0);s.add(m)};
+  P(5,3,-5.8,3,1,0,Math.PI/2,14,0xfff4e6);P(6,6,0,5.9,0,Math.PI/2,0,5,0xffffff);P(4,2.5,1,2.5,5.8,0,Math.PI,3,0xeef3ff);P(12,12,0,-2.95,0,-Math.PI/2,0,1,0x55534f);
+  const pm=new THREE.PMREMGenerator(r),t=pm.fromScene(s,.03).texture;pm.dispose();return t}
+
+// Caixa com UV em metros (a textura segue o mundo, então veio e tamanho ficam coerentes entre peças vizinhas).
+function buildFurniture(lines){
+  const grp=new THREE.Group(),t=G.t,mc=matOf(G.ac),mp=matOf(G.pc),hd=om("metal"),fu=om("fundo"),rod=om("rod"),xs={c:0,a:0},lm=new THREE.LineBasicMaterial({color:0,transparent:true,opacity:.3});let top=0;
+  const mk=(w,h,d,x,y,z,mat,off=0)=>{const g=new THREE.BoxGeometry(w/1e3,h/1e3,d/1e3),cx=(x+w/2)/1e3,cy=(y+h/2)/1e3,cz=(z+d/2)/1e3;
+    if(mat.map){const P=g.attributes.position,U=g.attributes.uv;for(let i=0;i<24;i++){const f=i>>2,px=P.getX(i)+cx,py=P.getY(i)+cy,pz=P.getZ(i)+cz;let u,v;
+      if(f<2){u=pz;v=py}else if(f<4){u=px;v=pz;if(w>h&&w>d)[u,v]=[v,u]}else{u=px;v=py}U.setXY(i,u/TILE+off,v/TILE+off*.7)}}
+    const m=new THREE.Mesh(g,mat);m.position.set(cx,cy,cz);m.castShadow=m.receiveShadow=true;if(lines)m.add(new THREE.LineSegments(new THREE.EdgesGeometry(g),lm));grp.add(m)};
+  M.forEach(m=>{const c=CAT[m.tipo],r=gen(m),{W,D}=m,gav=r.gav,Hc=r.Hc;const X=xs[c.row]+m.gap;xs[c.row]=X+W;
+    if(r.custom){mk(W,m.H,D,X,m.y,0,mc);top=Math.max(top,m.y+m.H);return}
+    const Y=c.rod?100:m.y;top=Math.max(top,Y+Hc);
+    mk(t,Hc,D,X,Y,0,mc);mk(t,Hc,D,X+W-t,Y,0,mc);mk(W-2*t,t,D,X+t,Y,0,mc);mk(W-2*t,t,D,X+t,Y+Hc-t,0,mc);mk(W-2*t,Hc-2*t,6,X+t,Y+t,0,fu);
+    for(let i=1;i<=r.prat;i++)mk(W-2*t,t,D-20,X+t,Y+i*Hc/(r.prat+1),0,mc);
+    if(r.nh){mk(W-2*t,t,D-20,X+t,Y+r.ny,0,mc);mk(W-2*t,t,D-20,X+t,Y+r.ny+r.nh-t,0,mc)}
+    if(c.rod)mk(W-2*t,100,D-60,X+t,0,40,rod);
+    r.doors.forEach(d=>{const x=m.correr?X+1.5+d.i*(d.w-30):X+1.5+d.i*(d.w+3),z=D+(m.correr&&d.i%2?t+2:0),hh=Math.min(160,d.h*.5);
+      mk(d.w,d.h,t,x,Y+d.y,z,mp,m.id*.37+d.i*.19+d.y*.0007);mk(8,hh,12,d.i%2?x+14:x+d.w-22,Y+d.y+d.h/2-hh/2,z+t,hd)});
+    for(let i=0;i<gav;i++){const y=Y+Hc-(i+1)*r.gH+1.5,hw=Math.min(160,W*.4);mk(W-3,r.gH-3,t,X+1.5,y,D,mp,m.id*.37+i*.23);mk(hw,8,12,X+W/2-hw/2,y+(r.gH-3)*.6,D+t,hd)}});
+  return{grp,TW:Math.max(xs.c,xs.a),top}}
+// Ambiente: piso de porcelanato, parede e rodapé.
+const FW=14,FD=9;
+function buildRoom(TW){const g=new THREE.Group(),cx=TW/2e3,fg=new THREE.PlaneGeometry(FW,FD);fg.rotateX(-Math.PI/2);fg.translate(cx,0,FD/2-1.2);
+  const P=fg.attributes.position,U=fg.attributes.uv;for(let i=0;i<P.count;i++)U.setXY(i,P.getX(i)/1.2,P.getZ(i)/1.2);
+  const fl=new THREE.Mesh(fg,om("floor"));fl.receiveShadow=true;g.add(fl);
+  const wl=new THREE.Mesh(new THREE.BoxGeometry(FW,2.8,.06),om("wall"));wl.position.set(cx,1.4,-.03);wl.castShadow=wl.receiveShadow=true;g.add(wl);
+  const sk=new THREE.Mesh(new THREE.BoxGeometry(FW,.09,.012),om("skirt"));sk.position.set(cx,.045,.006);sk.receiveShadow=true;g.add(sk);return g}
+function aim(l,dir,TW,top){const c=new THREE.Vector3(TW/2e3,top/2e3,.3),R=Math.max(TW,top)/1e3*.9+1.6;
+  l.position.copy(c).addScaledVector(dir,R*2.5);l.target.position.copy(c);l.target.updateMatrixWorld();const s=l.shadow.camera;s.left=s.bottom=-R;s.right=s.top=R;s.near=.1;s.far=R*5;s.updateProjectionMatrix()}
+function camSet(c){c.position.set(tg.x+rad*Math.sin(ph)*Math.sin(th),tg.y+rad*Math.cos(ph),tg.z+rad*Math.sin(ph)*Math.cos(th));c.lookAt(tg);c.updateMatrixWorld()}
+
 function init3(){
   if(!window.THREE){$("#cv").textContent="Não foi possível carregar o 3D neste navegador.";return}
-  sc=new THREE.Scene();cam=new THREE.PerspectiveCamera(40,1,.1,60);rd=new THREE.WebGLRenderer({antialias:true,alpha:true});$("#cv").appendChild(rd.domElement);
-  sc.add(new THREE.AmbientLight(0xffffff,.8));const dl=new THREE.DirectionalLight(0xffffff,.65);dl.position.set(2,4,3);sc.add(dl);
+  DIR=new THREE.Vector3(-.55,.8,.9).normalize();sc=new THREE.Scene();cam=new THREE.PerspectiveCamera(40,1,.1,60);rd=new THREE.WebGLRenderer({antialias:true,alpha:true});
+  rd.outputEncoding=THREE.sRGBEncoding;rd.toneMapping=THREE.ACESFilmicToneMapping;rd.toneMappingExposure=.85;rd.shadowMap.enabled=true;rd.shadowMap.type=THREE.PCFSoftShadowMap;rd.setPixelRatio(Math.min(devicePixelRatio||1,2));
+  $("#cv").appendChild(rd.domElement);sc.environment=envTex(rd);
+  sc.add(new THREE.HemisphereLight(0xffffff,0x8a8a8a,.25));
+  vsun=new THREE.DirectionalLight(0xfff1dc,1.5);vsun.castShadow=true;vsun.shadow.mapSize.set(2048,2048);vsun.shadow.bias=-.0004;vsun.shadow.normalBias=.015;sc.add(vsun,vsun.target);
   const cv=$("#cv");let d=null;
   cv.addEventListener("pointerdown",e=>{d=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)});
   cv.addEventListener("pointermove",e=>{if(!d)return;th-=(e.clientX-d[0])*.008;ph=Math.max(.35,Math.min(1.75,ph-(e.clientY-d[1])*.008));d=[e.clientX,e.clientY];render()});
@@ -176,24 +295,79 @@ function init3(){
   cv.addEventListener("wheel",e=>{e.preventDefault();rad=Math.max(1,Math.min(14,rad*(1+Math.sign(e.deltaY)*.08)));render()},{passive:false});
   new ResizeObserver(()=>{rd.setSize(cv.clientWidth,cv.clientHeight);cam.aspect=cv.clientWidth/cv.clientHeight;cam.updateProjectionMatrix();render()}).observe(cv);
 }
-function mk(w,h,d,x,y,z,col){const g=new THREE.BoxGeometry(w/1e3,h/1e3,d/1e3),m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:col,roughness:.7}));
-  m.position.set((x+w/2)/1e3,(y+h/2)/1e3,(z+d/2)/1e3);m.add(new THREE.LineSegments(new THREE.EdgesGeometry(g),new THREE.LineBasicMaterial({color:0,transparent:true,opacity:.3})));g3.add(m)}
 function draw3(){
-  if(!sc)return;if(g3)sc.remove(g3);g3=new THREE.Group();const t=G.t,cc=ACAB[G.ac].c,pc=ACAB[G.pc].c,hd=0x222222,xs={c:0,a:0};let top=0;
-  M.forEach(m=>{const c=CAT[m.tipo],r=gen(m),{W,D}=m,gav=r.gav,Hc=r.Hc;const X=xs[c.row]+m.gap;xs[c.row]=X+W;
-    if(r.custom){mk(W,m.H,D,X,m.y,0,cc);top=Math.max(top,m.y+m.H);return}
-    const Y=c.rod?100:m.y;top=Math.max(top,Y+Hc);
-    mk(t,Hc,D,X,Y,0,cc);mk(t,Hc,D,X+W-t,Y,0,cc);mk(W-2*t,t,D,X+t,Y,0,cc);mk(W-2*t,t,D,X+t,Y+Hc-t,0,cc);mk(W-2*t,Hc-2*t,6,X+t,Y+t,0,0xd8d4cc);
-    for(let i=1;i<=r.prat;i++)mk(W-2*t,t,D-20,X+t,Y+i*Hc/(r.prat+1),0,cc);
-    if(r.nh){mk(W-2*t,t,D-20,X+t,Y+r.ny,0,cc);mk(W-2*t,t,D-20,X+t,Y+r.ny+r.nh-t,0,cc)}
-    if(c.rod)mk(W-2*t,100,D-60,X+t,0,40,0x2a2a2a);
-    r.doors.forEach(d=>{const x=m.correr?X+1.5+d.i*(d.w-30):X+1.5+d.i*(d.w+3),z=D+(m.correr&&d.i%2?t+2:0),hh=Math.min(160,d.h*.5);
-      mk(d.w,d.h,t,x,Y+d.y,z,pc);mk(8,hh,12,d.i%2?x+14:x+d.w-22,Y+d.y+d.h/2-hh/2,z+t,hd)});
-    for(let i=0;i<gav;i++){const y=Y+Hc-(i+1)*r.gH+1.5,hw=Math.min(160,W*.4);mk(W-3,r.gH-3,t,X+1.5,y,D,pc);mk(hw,8,12,X+W/2-hw/2,y+(r.gH-3)*.6,D+t,hd)}});
-  const TW=Math.max(xs.c,xs.a);mk(TW+600,20,900,-300,-20,-100,0xb9bfb9);mk(TW+600,2400,20,-300,0,-20,0xdcdad4);sc.add(g3);
-  tg=new THREE.Vector3(TW/2e3,Math.min(1.1,top/2e3+.15),.3);if(fit){rad=Math.max(2.4,TW/1e3*1.35+1,top/1e3*1.4+.8);fit=false}render()}
-function render(){if(!rd||!tg)return;cam.position.set(tg.x+rad*Math.sin(ph)*Math.sin(th),tg.y+rad*Math.cos(ph),tg.z+rad*Math.sin(ph)*Math.cos(th));cam.lookAt(tg);rd.render(sc,cam)}
-function shot(){if(!rd)return null;const cv=$("#cv"),w=cv.clientWidth,h=cv.clientHeight;rd.setSize(512,384,false);cam.aspect=512/384;cam.updateProjectionMatrix();render();const u=rd.domElement.toDataURL("image/png");rd.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();render();return u}
+  if(!sc)return;if(g3){sc.remove(g3);g3.traverse(o=>o.geometry&&o.geometry.dispose())}
+  const F=buildFurniture(true);g3=new THREE.Group();g3.add(F.grp,buildRoom(F.TW));sc.add(g3);
+  tg=new THREE.Vector3(F.TW/2e3,Math.min(1.1,F.top/2e3+.15),.3);
+  if(fit){rad=Math.max(2.4,F.TW/1e3*1.35+1,F.top/1e3*1.4+.8);fit=false}
+  aim(vsun,DIR,F.TW,F.top);render()}
+function render(){if(!rd||!tg)return;camSet(cam);rd.render(sc,cam)}
+function shot(){if(!rd)return null;const cv=$("#cv"),w=cv.clientWidth,h=cv.clientHeight,pr=rd.getPixelRatio();rd.setPixelRatio(1);rd.setSize(512,320,false);cam.aspect=512/320;cam.updateProjectionMatrix();render();
+  const u=rd.domElement.toDataURL("image/png");rd.setPixelRatio(pr);rd.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();render();return u}
+
+/* ---------- Render realista (sem IA) ----------
+   Cada passada: 1) sol com leve variação de direção (sombra suave), 2) luz de céu vinda de um ponto diferente da abóbada
+   (a média de muitas passadas vira oclusão ambiente: cantos e vãos escurecem como na vida real), 3) deslocamento de
+   meio pixel (serrilhado some), 4) reflexo planar do piso. As passadas são somadas em luz linear e só no fim vira imagem. */
+const REFL={uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null}},
+  vertexShader:`uniform mat4 textureMatrix;varying vec4 vUv;varying vec3 vW;void main(){vUv=textureMatrix*vec4(position,1.0);vW=(modelMatrix*vec4(position,1.0)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+  fragmentShader:`uniform vec3 color;uniform sampler2D tDiffuse;varying vec4 vUv;varying vec3 vW;
+  void main(){vec2 uv=vUv.xy/vUv.w;vec4 s=vec4(0.0);float b=.0028;
+    for(int i=-2;i<=2;i++){for(int j=-2;j<=2;j++){s+=texture2D(tDiffuse,uv+vec2(float(i),float(j))*b);}}
+    s/=25.0;vec3 V=normalize(cameraPosition-vW);float f=pow(1.0-clamp(V.y,0.0,1.0),5.0);float F=mix(.09,.7,f);
+    gl_FragColor=vec4(s.rgb*F,1.0);
+    #include <tonemapping_fragment>
+    #include <encodings_fragment>
+  }`};
+const LUT=Float32Array.from({length:256},(_,i)=>{const c=i/255;return c<=.04045?c/12.92:Math.pow((c+.055)/1.055,2.4)});
+const toS=v=>v<=.0031308?12.92*v:1.055*Math.pow(v,1/2.4)-.055;
+const halton=(i,b)=>{let f=1,r=0;while(i>0){f/=b;r+=f*(i%b);i=Math.floor(i/b)}return r};
+function compose(acc,n,W,H,s,vig){const w=Math.floor(W/s),h=Math.floor(H/s),c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d"),im=x.createImageData(w,h),d=im.data,k=1/n,cx=w/2,cy=h/2,mr=Math.hypot(cx,cy);
+  for(let y=0;y<h;y++){const sy=H-1-y*s;for(let xx=0;xx<w;xx++){const q=(sy*W+xx*s)*3,o=(y*w+xx)*4,r=Math.hypot(xx-cx,y-cy)/mr,v=vig?1-.2*r*r:1,dn=Math.random()-.5;
+    d[o]=255*toS(Math.min(1,acc[q]*k*v))+dn;d[o+1]=255*toS(Math.min(1,acc[q+1]*k*v))+dn;d[o+2]=255*toS(Math.min(1,acc[q+2]*k*v))+dn;d[o+3]=255}}
+  x.putImageData(im,0,0);return c}
+let rBusy=false,rStop=false,rBlob=null;
+async function realRender(){
+  if(rBusy){rStop=true;return}
+  if(!window.THREE||!sc)return;
+  const[W0,N]=$("#rq").value.split(",").map(Number),cv=$("#cv"),btn=$("#rbtn"),pr=$("#rprog");let W=W0,H=Math.round(W*cv.clientHeight/cv.clientWidth),r2=null,rf=null,rs=null;
+  rBusy=true;rStop=false;btn.textContent="Cancelar";$("#rd").innerHTML="";const t0=Date.now();
+  try{
+    r2=new THREE.WebGLRenderer({antialias:false,alpha:false});const gl=r2.getContext(),mx=Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),gl.getParameter(gl.MAX_TEXTURE_SIZE));
+    if(W>mx){H=Math.round(H*mx/W);W=mx}
+    r2.setPixelRatio(1);r2.setSize(W,H,false);r2.outputEncoding=THREE.sRGBEncoding;r2.toneMapping=THREE.ACESFilmicToneMapping;r2.toneMappingExposure=.82;r2.shadowMap.enabled=true;r2.shadowMap.type=THREE.PCFSoftShadowMap;
+    rs=new THREE.Scene();rs.background=new THREE.Color(0xb9bec3);rs.environment=envTex(r2);
+    const F=buildFurniture(false),R=buildRoom(F.TW);rs.add(F.grp,R);
+    const sun=new THREE.DirectionalLight(0xfff0dc,1.55),sky=new THREE.DirectionalLight(0xdce8ff,.95);
+    for(const l of[sun,sky]){l.castShadow=true;l.shadow.mapSize.set(2048,2048);l.shadow.bias=-.0004;l.shadow.normalBias=.015;rs.add(l,l.target)}
+    if(THREE.Reflector){rf=new THREE.Reflector(new THREE.PlaneGeometry(FW,FD),{textureWidth:W>>1,textureHeight:H>>1,clipBias:.003,shader:REFL});rf.rotation.x=-Math.PI/2;rf.position.set(F.TW/2e3,.0008,FD/2-1.2);
+      rf.material.transparent=true;rf.material.blending=THREE.AdditiveBlending;rf.material.depthWrite=false;rs.add(rf)}
+    const c2=new THREE.PerspectiveCamera(cam.fov,W/H,.1,60);camSet(c2);
+    const rt=new THREE.Vector3().crossVectors(DIR,new THREE.Vector3(0,1,0)).normalize(),up=new THREE.Vector3().crossVectors(rt,DIR).normalize(),acc=new Float32Array(W*H*3),buf=new Uint8Array(W*H*4);
+    let done=0,lastPv=Date.now();
+    for(let i=0;i<N&&!rStop;i++){
+      const a=6.283*halton(i+1,2),rr=.075*Math.sqrt(halton(i+1,3)),sd=DIR.clone().addScaledVector(rt,Math.cos(a)*rr).addScaledVector(up,Math.sin(a)*rr).normalize();
+      const u=(i+.5)/N,b=6.283*halton(i+1,5),sy=Math.max(.1,Math.sqrt(1-u)),sr=Math.sqrt(1-sy*sy),kd=new THREE.Vector3(sr*Math.cos(b),sy,sr*Math.sin(b));
+      aim(sun,sd,F.TW,F.top);aim(sky,kd,F.TW,F.top);
+      c2.setViewOffset(W,H,halton(i+1,2)-.5,halton(i+1,3)-.5,W,H);
+      r2.render(rs,c2);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,buf);
+      for(let p=0,q=0;p<buf.length;p+=4,q+=3){acc[q]+=LUT[buf[p]];acc[q+1]+=LUT[buf[p+1]];acc[q+2]+=LUT[buf[p+2]]}
+      done=i+1;pr.innerHTML=`Renderizando ${done} de ${N} passadas…<i><b style="width:${done/N*100}%"></b></i>`;
+      if(done>=3&&Date.now()-lastPv>2500&&done<N){lastPv=Date.now();const pv=compose(acc,done,W,H,Math.max(2,Math.round(W/700)),true);$("#rd").innerHTML=`<img alt="Prévia do render" src="${pv.toDataURL("image/jpeg",.8)}">`}
+      await new Promise(r=>setTimeout(r,0));
+    }
+    if(done<2){pr.textContent="Render cancelado.";$("#rd").innerHTML="";return}
+    pr.textContent="Finalizando imagem…";await new Promise(r=>setTimeout(r,20));
+    const out=compose(acc,done,W,H,1,true);rBlob=await new Promise(r=>out.toBlob(r,"image/jpeg",.93));const url=URL.createObjectURL(rBlob),emb=parent!==window;
+    $("#rd").innerHTML=`<img alt="Render realista" src="${url}"><div class="acts"><a class="btn" download="plana-render.jpg" href="${url}">Baixar JPG</a>${emb?'<button class="p" onclick="saveRender()">Salvar no projeto</button>':""}<span class="m">${W} x ${H} px, ${done} passadas, ${((Date.now()-t0)/1e3).toFixed(0)} s. Ilustração comercial, não é projeto executivo.</span></div>`;
+    pr.textContent=THREE.Reflector?"":"Reflexo do piso indisponível (não foi possível carregar o complemento de reflexo).";
+  }catch(e){pr.textContent="Não foi possível gerar o render neste aparelho: "+(e&&e.message||e)+". Tente a qualidade Rápido."}
+  finally{
+    if(rs)rs.traverse(o=>o.geometry&&o.geometry.dispose());if(rf)rf.getRenderTarget().dispose();
+    if(r2){r2.dispose();try{r2.forceContextLoss()}catch(_){}}
+    rBusy=false;btn.textContent="Render realista"}
+}
+function saveRender(){if(!rBlob)return;$("#st").textContent="Enviando render…";parent.postMessage({t:"renderlocal",blob:rBlob,q:$("#rq").value},location.origin)}
 function aiPrompt(){const W={"Branco TX":"white","Amadeirado":"warm oak wood","Laca ou PU":"dark green lacquered"};return `photo of a modern interior with custom built-in cabinetry, ${W[G.pc]} cabinet doors, ${W[G.ac]} cabinet bodies, black handles, white wall, natural daylight, realistic, high detail`}
 function summary(){const c=calc();
   const parts=c.all.map(p=>({name:p.nome,module:p.mod,material:key(p.mat),thickness_mm:p.mat=="fundo"?6:G.t,length_mm:Math.max(p.w,p.h),width_mm:Math.min(p.w,p.h),qty:p.q,edges:p.edge?p.edge.toFixed(2)+" m":null}));
@@ -204,11 +378,12 @@ function send(t){const m={t,design:{G,M,nid}};if(t=="parts"||t=="quote")m.summar
   if(t=="render"){m.image=shot();m.prompt=aiPrompt();m.strength=+$("#str").value}
   $("#st").textContent="Enviando…";parent.postMessage(m,location.origin)}
 // Modo embutido: dentro da plataforma (iframe), a página fala com o app por postMessage; o app grava no Supabase.
-function embed(){if(parent===window)return;$("#bar").style.display="flex";
+function embed(){if(parent===window)return;document.body.classList.add("emb");$("#bar").style.display="flex";
+  new ResizeObserver(()=>parent.postMessage({t:"size",h:document.documentElement.scrollHeight},location.origin)).observe(document.body);
   addEventListener("message",e=>{if(e.origin!==location.origin)return;const d=e.data||{};
     if(d.t=="load"&&d.design){G=d.design.G;M=d.design.M;nid=d.design.nid;sel=M[0].id;fit=true;ui()}
     if(d.t=="status")$("#st").textContent=d.msg;
-    if(d.t=="render")$("#rd").innerHTML=`<img src="${d.url}" alt="Render com IA" style="max-width:100%;height:auto"><p class="m">Ilustração comercial gerada por IA. Não é projeto executivo.</p>`});
+    if(d.t=="render")$("#rd").innerHTML=`<img src="${d.url}" alt="Render com IA"><p class="m" style="margin-top:8px">Ilustração comercial gerada por IA. Não é projeto executivo.</p>`});
   parent.postMessage({t:"ready"},location.origin)}
 init3();ui();embed();
 </script>
