@@ -1,2 +1,2 @@
-// A navegação agora fica no menu lateral (src/app/app/layout.tsx). Mantido vazio para não quebrar importações antigas.
-export default function Nav() { return null; }
+import Link from "next/link";
+export default function Nav() { return <p style={{ display: "flex", gap: 14 }}><Link href="/app">Funil</Link><Link href="/app/resultados">Resultados</Link><Link href="/app/equipe">Equipe</Link></p>; }
