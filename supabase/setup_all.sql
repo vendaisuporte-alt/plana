@@ -127,3 +127,18 @@ create table designs(id uuid primary key default gen_random_uuid(), org_id uuid 
   project_id uuid not null references projects on delete cascade unique, data jsonb not null, updated_at timestamptz default now());
 alter table designs enable row level security;
 create policy designs_rw on designs for all using (is_member(org_id)) with check (is_member(org_id));
+
+-- Permissões da API (sem isso: "permission denied for table ..."). O RLS continua isolando os dados por empresa.
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+alter default privileges in schema public grant usage, select on sequences to authenticated;
+-- Funções usadas pelo app e pelas regras de acesso (RLS).
+grant execute on function public.is_member(uuid), public.create_org(text), public.ping() to authenticated;
+grant execute on function public.ping() to anon;
+do $$ begin
+  if to_regprocedure('public.is_owner(uuid)') is not null then
+    grant execute on function public.is_owner(uuid) to authenticated;
+  end if;
+end $$;
