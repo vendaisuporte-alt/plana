@@ -44,7 +44,7 @@ export default function Projetista() {
       if (d.t === "render") {
         if (!d.image) return say("3D indisponível neste navegador.");
         const blob = await (await fetch(d.image)).blob(), fd = new FormData();
-        fd.set("photo", new File([blob], "3d.png", { type: "image/png" })); fd.set("prompt", d.prompt); fd.set("org_id", org); fd.set("project_id", pid); fd.set("strength", String(d.strength));
+        fd.set("photo", new File([blob], "3d.png", { type: "image/png" })); fd.set("prompt", d.prompt); fd.set("org_id", org as string); fd.set("project_id", pid); fd.set("strength", String(d.strength));
         say("Gerando render, pode levar alguns segundos…");
         const r = await fetch("/api/ai/render", { method: "POST", headers: { Authorization: `Bearer ${await bearer()}` }, body: fd }); const j = await r.json().catch(() => ({}));
         if (j.url) { post({ t: "render", url: j.url }); say("Render pronto."); } else say(j.error ?? "Falha no render.");
