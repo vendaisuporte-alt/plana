@@ -3,12 +3,11 @@ import { useEffect, useState } from "react";
 import { db } from "@/lib/browser";
 import { brl } from "@/lib/pricing";
 import { contractText, renderContractTemplate } from "@/lib/contract";
-import { FORMAS } from "@/lib/gestao";
+import { FORMAS, n2 } from "@/lib/gestao";
 import { useToast } from "./ui";
 type Ev = (k: string, t: string) => any;
 const hoje = () => new Date().toISOString().slice(0, 10);
 const addDias = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
-const n2 = (s: string) => parseFloat(s.replace(",", ".")) || 0;
 const dataBR = (d?: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "—");
 
 // Contrato e cronograma de pagamentos do projeto: quanto já entrou,
@@ -42,11 +41,11 @@ export function Contrato({ org, p, ev }: { org: string; p: any; ev: Ev }) {
         empresa_endereco: orgD?.endereco ?? "", empresa_telefone: orgD?.telefone ?? "", empresa_email: orgD?.email ?? "",
         cliente_nome: cliD?.name ?? p.contacts?.name ?? "", cliente_doc: cliD?.doc ?? "", cliente_endereco: cliD?.endereco ?? "",
         cliente_cidade: cliD?.cidade ?? "", cliente_telefone: cliD?.phone ?? "", cliente_email: cliD?.email ?? "",
-        projeto_titulo: p.title, valor: brl(total), entrada: brl(total / 2), parcelas: brl(total / 8), prazo_dias: dias,
+        projeto_titulo: p.name ?? p.title, valor: brl(total), entrada: brl(total / 2), parcelas: brl(total / 8), prazo_dias: dias,
         itens, data_hoje: new Date().toLocaleDateString("pt-BR"),
       });
     } else {
-      body = contractText({ org: orgD?.name ?? "", cliente: cliD?.name ?? p.contacts?.name ?? "", title: p.title, rows, total, dias });
+      body = contractText({ org: orgD?.name ?? "", cliente: cliD?.name ?? p.contacts?.name ?? "", title: p.name ?? p.title, rows, total, dias });
     }
     const r = await db().from("contracts").insert({ org_id: org, project_id: p.id, quote_id: q.id, body });
     if (r.error) return toast(r.error.message, "err"); await ev("contrato", "Contrato gerado"); load(); toast(tpl ? `Contrato gerado a partir do modelo “${tpl.name}”` : "Contrato gerado");

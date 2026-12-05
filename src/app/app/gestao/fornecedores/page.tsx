@@ -19,7 +19,7 @@ export default function Fornecedores() {
     setF({ name: "", category: "", phone: "", prazo_medio_dias: "", notes: "" }); setOpen(false); load(); toast("Fornecedor salvo — já aparece na lista e nas compras");
   }
   return <div>
-    <div className="ph"><div><h1>Fornecedores</h1><p>{(l ?? []).length} fornecedor(es) cadastrado(s).</p></div>
+    <div className="ph"><div><h1>Fornecedores</h1><p>{l === null ? "Carregando…" : `${l.length} fornecedor(es) cadastrado(s).`}</p></div>
       <button onClick={() => setOpen(true)}>+ Novo fornecedor</button></div>
     <input className="busca" placeholder="Buscar por nome ou categoria…" value={busca} onChange={e => setBusca(e.target.value)} aria-label="Buscar fornecedores" />
     {!l && <Skeleton lines={4} />}

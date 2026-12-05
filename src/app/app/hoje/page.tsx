@@ -25,7 +25,7 @@ export default function Hoje() {
   const [cs, setCs] = useState<any[]>([]); const [err, setErr] = useState("");
   useEffect(() => { if (!org) return; (async () => {
     const [a, b, c] = await Promise.all([
-      db().from("projects").select("id,title,stage,value,due_date,contact_id,contacts(name)").eq("org_id", org).order("created_at", { ascending: false }),
+      db().from("projects").select("id,title,name,stage,value,due_date,contact_id,contacts(name)").eq("org_id", org).order("created_at", { ascending: false }),
       db().from("v_fluxo").select("*").eq("org_id", org),
       db().from("purchase_orders").select("id,item,prazo,status").eq("org_id", org).neq("status", "recebido"),
     ]);
@@ -48,7 +48,7 @@ export default function Hoje() {
   const proximos = useMemo(() => (ps ?? []).filter(p => (p.stage ?? "lead") !== "posvenda").slice(0, 5), [ps]);
   const agenda = useMemo(() => {
     const itens: { t: string; h: string }[] = [];
-    (ps ?? []).filter(p => p.due_date === hojeD).forEach(p => itens.push({ t: `Prazo do projeto "${p.title}"`, h: `/app/projetos/${p.id}` }));
+    (ps ?? []).filter(p => p.due_date === hojeD).forEach(p => itens.push({ t: `Prazo do projeto "${p.name ?? p.title}"`, h: `/app/projetos/${p.id}` }));
     fl.filter(f => !f.pago_em && dataCaixa(f) === hojeD).slice(0, 4).forEach(f => itens.push({ t: `${f.kind === "entrada" ? "Receber" : "Pagar"}: ${f.descricao} (${brl(num(f.valor))})`, h: "/app/gestao/financeiro" }));
     return itens;
   }, [ps, fl, hojeD]);
@@ -67,7 +67,7 @@ export default function Hoje() {
 
     <div className="card"><h3>Próximos passos</h3>
       {!proximos.length && <p className="m">Nenhum projeto em andamento.</p>}
-      {proximos.map(p => <p key={p.id} style={{ margin: "8px 0" }}><b>{p.contacts?.name ?? "Sem cliente"} — {p.title}</b><br />
+      {proximos.map(p => <p key={p.id} style={{ margin: "8px 0" }}><b>{p.name ? `${p.name} — ${p.title}` : `${p.contacts?.name ?? "Sem cliente"} — ${p.title}`}</b><br />
         <span className="m">{NEXT[p.stage ?? "lead"]?.t} · {STAGES.find(s => s[0] === p.stage)?.[1] ?? p.stage}</span>{" "}
         <Link className="lnk" href={`/app/projetos/${p.id}`}>Abrir →</Link></p>)}
     </div>

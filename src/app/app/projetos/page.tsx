@@ -10,15 +10,15 @@ export default function Projetos() {
   const load = useCallback(async () => { if (!org) return;
     setL((await db().from("projects").select("*, contacts(name,phone)").eq("org_id", org).order("created_at", { ascending: false })).data ?? []); }, [org]);
   useEffect(() => { load(); }, [load]);
-  const lista = (l ?? []).filter(p => !busca || `${p.title} ${p.contacts?.name ?? ""}`.toLowerCase().includes(busca.toLowerCase()));
+  const lista = (l ?? []).filter(p => !busca || `${p.name ?? ""} ${p.title} ${p.contacts?.name ?? ""}`.toLowerCase().includes(busca.toLowerCase()));
   return <div className="w">
-    <div className="ph"><div><h1>Projetos</h1><p>{(l ?? []).length} projeto(s).</p></div>
+    <div className="ph"><div><h1>Projetos</h1><p>{l === null ? "Carregando…" : `${l.length} projeto(s).`}</p></div>
       <Link href="/app/projetos/novo" className="btn">+ Novo projeto</Link></div>
     <input className="busca" placeholder="Buscar por projeto ou cliente…" value={busca} onChange={e => setBusca(e.target.value)} aria-label="Buscar projetos" />
     {!l && <Skeleton lines={4} />}
     {l && !lista.length && <p className="m">{busca ? `Nada encontrado para “${busca}”.` : "Nenhum projeto ainda."}</p>}
     <div className="cards">{lista.map(p => <Link key={p.id} href={`/app/projetos/${p.id}`} className="card">
-      <b>{p.contacts?.name ?? "Sem cliente"}</b><span className="m">{p.title}</span>
+      <b>{p.name ?? p.contacts?.name ?? "Sem cliente"}</b><span className="m">{p.name ? `${p.title} · ${p.contacts?.name ?? "Sem cliente"}` : p.title}</span>
       <span className="m">{p.stage} · {new Date(p.created_at).toLocaleDateString("pt-BR")}</span></Link>)}</div>
   </div>;
 }

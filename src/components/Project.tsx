@@ -5,7 +5,7 @@ import { Visita, Aditivos } from "./Extras";
 import { Contrato, Compras, Producao } from "./Gestao";
 import { Rentabilidade } from "./Rent";
 import { Room, Table, Params, DEFAULT_TABLE, DEFAULT_PARAMS, calc, brl, STAGES } from "@/lib/pricing";
-import { useToast } from "./ui";
+import { useToast, DecimalInput } from "./ui";
 import ImportWizard from "./ImportWizard";
 
 // Fase UX: a página do projeto deixa de ser uma rolagem única e passa a ser
@@ -57,7 +57,9 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
     await ev("orcamento", `Proposta v${v + 1} gerada: ${brl(c.price)}`); loadTl(); onSaved(); toast(`Proposta v${v + 1} gerada: ${brl(c.price)}`);
   }
   async function saveTable() { const r = tid ? await db().from("price_tables").update({ data: t }).eq("id", tid) : await db().from("price_tables").insert({ org_id: org, name: "Padrão", data: t }); toast(r.error ? r.error.message : "Tabela salva", r.error ? "err" : "ok"); }
-  const num = (v: string) => parseFloat(v.replace(",", ".")) || 0;
+  // Os campos numéricos usam DecimalInput (texto enquanto se digita,
+  // confirmação ao sair do campo): o parse direto com estado numérico
+  // engolia a vírgula/o ponto — "2,5" virava "25" e o preço ia a 10×.
   const stageIdx = STAGES.findIndex(s => s[0] === (p.stage ?? "lead"));
   const nx = NEXT[p.stage ?? "lead"] ?? NEXT.lead;
   const stageLabel = STAGES.find(s => s[0] === (p.stage ?? "lead"))?.[1] ?? p.stage;
@@ -87,20 +89,20 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
         <tr><th>Ambiente</th><th>Metros lineares</th><th>Acabamento</th><th>Ferragem premium</th><th>LED</th><th>Gavetas</th><th>Preço</th></tr>
         {rooms.map((r, i) => <tr key={i}>
           <td><input value={r.n} onChange={e => upd(i, "n", e.target.value)} /></td>
-          <td><input value={r.ml} onChange={e => upd(i, "ml", num(e.target.value))} /></td>
+          <td><DecimalInput value={r.ml} onChange={v => upd(i, "ml", v ?? 0)} ariaLabel="Metros lineares" /></td>
           <td><select value={r.ac} onChange={e => upd(i, "ac", e.target.value)}>{Object.keys(t.ac).map(k => <option key={k}>{k}</option>)}</select></td>
           <td><input type="checkbox" checked={r.fp} onChange={e => upd(i, "fp", e.target.checked)} /></td>
           <td><input type="checkbox" checked={r.led} onChange={e => upd(i, "led", e.target.checked)} /></td>
-          <td><input value={r.gav} onChange={e => upd(i, "gav", num(e.target.value))} /></td>
+          <td><DecimalInput value={r.gav} onChange={v => upd(i, "gav", v ?? 0)} ariaLabel="Gavetas" /></td>
           <td>{c ? brl(c.rows[i].price) : "-"}</td></tr>)}</tbody></table></div>
       <p><button className="s" onClick={() => setRooms([...rooms, { n: "Novo ambiente", ml: 2, ac: Object.keys(t.ac)[0], fp: false, led: false, gav: 0 }])}>Adicionar ambiente</button></p>
       <div className="g">{([["mg", "Margem %"], ["rt", "RT arquiteto %"], ["im", "Impostos %"], ["vd", "Vendedor %"], ["dias", "Prazo (dias úteis)"]] as const).map(([k, l]) =>
-        <label key={k} className="m">{l}<input value={pr[k]} onChange={e => setPr({ ...pr, [k]: num(e.target.value) })} /></label>)}</div>
+        <label key={k} className="m">{l}<DecimalInput value={pr[k]} onChange={v => setPr({ ...pr, [k]: v ?? 0 })} ariaLabel={l} /></label>)}</div>
       {c && <p><b>Preço final: {brl(c.price)}</b> <span className="m">custo {brl(c.cost)}, margem {brl(c.margem)}, {c.ml.toFixed(1)} m, {brl(c.price / (c.ml || 1))}/m</span></p>}
       <button onClick={saveQuote}>Gerar proposta com link</button> {link && <span className="m"> <a href={link} target="_blank">{link}</a></span>}
       <details style={{ marginTop: 10 }}><summary>Tabela de custos da empresa</summary><div className="g">
-        {Object.entries(t.ac).map(([k, v]) => <label key={k} className="m">{k} (R$/m)<input value={v} onChange={e => setT({ ...t, ac: { ...t.ac, [k]: num(e.target.value) } })} /></label>)}
-        {(["fp", "led", "gav", "mo"] as const).map(k => <label key={k} className="m">{{ fp: "Ferragem premium R$/m", led: "LED R$/m", gav: "Gaveta R$/un", mo: "Fábrica e montagem R$/m" }[k]}<input value={t[k]} onChange={e => setT({ ...t, [k]: num(e.target.value) })} /></label>)}
+        {Object.entries(t.ac).map(([k, v]) => <label key={k} className="m">{k} (R$/m)<DecimalInput value={v} onChange={n => setT({ ...t, ac: { ...t.ac, [k]: n ?? 0 } })} ariaLabel={`${k} em reais por metro`} /></label>)}
+        {(["fp", "led", "gav", "mo"] as const).map(k => <label key={k} className="m">{{ fp: "Ferragem premium R$/m", led: "LED R$/m", gav: "Gaveta R$/un", mo: "Fábrica e montagem R$/m" }[k]}<DecimalInput value={t[k]} onChange={n => setT({ ...t, [k]: n ?? 0 })} ariaLabel={{ fp: "Ferragem premium em reais por metro", led: "LED em reais por metro", gav: "Gaveta em reais por unidade", mo: "Fábrica e montagem em reais por metro" }[k]} /></label>)}
       </div><p><button className="s" onClick={saveTable}>Salvar tabela</button></p></details>
       <p className="m">Projeto feito no Promob ou no SketchUp? <button className="s" onClick={() => setTab("importar")}>Importar projeto →</button> O sistema lê as peças, concilia os materiais e calcula o custo com os preços reais.</p>
     </div>}

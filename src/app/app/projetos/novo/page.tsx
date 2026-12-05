@@ -1,21 +1,30 @@
 "use client";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { db } from "@/lib/browser";
 import { STAGES } from "@/lib/pricing";
 import { useOrg } from "@/lib/useOrg";
 import { CANAIS, CANAIS_COM_LINK } from "@/lib/gestao";
+import { Skeleton } from "@/components/ui";
 
+// useSearchParams exige Suspense no App Router (pré-render estático).
 export default function NovoProjeto() {
-  const { org } = useOrg(); const r = useRouter();
+  return <Suspense fallback={<div className="w"><Skeleton lines={4} /></div>}><NovoProjetoForm /></Suspense>;
+}
+
+function NovoProjetoForm() {
+  const { org } = useOrg(); const r = useRouter(); const sp = useSearchParams();
   // Cliente: novo, existente ou nenhum (projeto independente — ex.: peças de
   // pronta entrega). O cliente pode ser vinculado depois, na ficha do projeto.
-  const [modo, setModo] = useState<"novo" | "existente" | "avulso">("novo"); const [cs, setCs] = useState<any[]>([]); const [cid, setCid] = useState("");
+  const [modo, setModo] = useState<"novo" | "existente" | "avulso">("novo"); const [cs, setCs] = useState<any[]>([]); const [csLoaded, setCsLoaded] = useState(false); const [cid, setCid] = useState("");
   const [c, setC] = useState({ name: "", phone: "", email: "", source: "", utm_source: "", utm_medium: "", utm_campaign: "", indicado_por: "" });
-  const [p, setP] = useState({ title: "", stage: "lead", value: "", due: "" });
+  const [p, setP] = useState({ name: "", title: "", stage: "lead", value: "", due: "" });
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
-  useEffect(() => { if (org) db().from("contacts").select("id,name").eq("org_id", org).order("name").then(x => setCs(x.data ?? [])); }, [org]);
+  useEffect(() => { if (org) db().from("contacts").select("id,name").eq("org_id", org).order("name").then(x => { setCs(x.data ?? []); setCsLoaded(true); }); }, [org]);
+  // "Novo projeto" de dentro da ficha do cliente (?cliente=<id>): já chega
+  // com o cliente existente pré-selecionado.
+  useEffect(() => { const q = sp.get("cliente"); if (q && csLoaded && cs.some(x => x.id === q)) { setModo("existente"); setCid(q); } }, [sp, csLoaded, cs]);
   const ok = p.title.trim() && (modo === "avulso" || (modo === "novo" ? c.name.trim() : cid));
   async function save() {
     if (!org || !ok || busy) return; setBusy(true); setMsg("");
@@ -27,7 +36,17 @@ export default function NovoProjeto() {
     }
     if (modo === "avulso") contact = null;
     const v = parseFloat(p.value.replace(/\./g, "").replace(",", "."));
-    const y = await db().from("projects").insert({ org_id: org, contact_id: contact, title: p.title.trim(), stage: p.stage, value: isNaN(v) ? null : v, due_date: p.due || null }).select("id").single();
+    const base = { org_id: org, contact_id: contact, title: p.title.trim(), stage: p.stage, value: isNaN(v) ? null : v, due_date: p.due || null };
+    // Nome do projeto (opcional, migration 0013_projeto_nome.sql). Enquanto
+    // a migration não for aplicada a coluna não existe: o insert tenta com
+    // o nome e, se o banco recusar por falta da coluna, grava sem ele para
+    // não travar a criação do projeto.
+    let y = await db().from("projects").insert({ ...base, name: p.name.trim() || null }).select("id").single();
+    // PostgREST: "Could not find the 'name' column of 'projects' in the schema cache".
+    if (y.error && p.name.trim() && (y.error.message.includes("Could not find the 'name' column") || /column "name" of relation "projects" does not exist/.test(y.error.message))) {
+      y = await db().from("projects").insert(base).select("id").single();
+      if (!y.error) setMsg("Projeto criado, mas o nome não foi salvo: aplique a migration 0013_projeto_nome.sql no Supabase e o campo passa a funcionar.");
+    }
     if (y.error) { setBusy(false); return setMsg(y.error.message); }
     await db().from("timeline_events").insert({ org_id: org, project_id: y.data.id, kind: "lead", title: modo === "avulso" ? "Projeto independente criado (sem cliente)" : `Projeto criado${c.source && modo === "novo" ? ` (${c.source})` : ""}` });
     r.push(`/app/projetos/${y.data.id}`);
@@ -36,9 +55,9 @@ export default function NovoProjeto() {
     <div className="ph"><div><h1>Novo projeto</h1><p>Cadastre o cliente e o ambiente — ou crie um projeto independente, sem cliente. O orçamento vem depois, dentro do projeto.</p></div></div>
     <div className="form">
       <div className="card"><div className="lbl">Cliente</div>
-        <div className="seg"><button className={modo === "novo" ? "on" : ""} onClick={() => setModo("novo")}>Novo cliente</button><button className={modo === "existente" ? "on" : ""} onClick={() => setModo("existente")} disabled={!cs.length}>Cliente existente</button><button className={modo === "avulso" ? "on" : ""} onClick={() => setModo("avulso")}>Sem cliente</button></div>
+        <div className="seg"><button className={modo === "novo" ? "on" : ""} onClick={() => setModo("novo")}>Novo cliente</button><button className={modo === "existente" ? "on" : ""} onClick={() => setModo("existente")} disabled={csLoaded && !cs.length} title={csLoaded && !cs.length ? "Nenhum cliente cadastrado ainda — cadastre um como “Novo cliente”." : "Escolher um cliente já cadastrado"}>Cliente existente</button><button className={modo === "avulso" ? "on" : ""} onClick={() => setModo("avulso")}>Sem cliente</button></div>
         {modo === "avulso" && <p className="m">Projeto independente — ex.: peças de pronta entrega. O cliente pode ser vinculado depois, na ficha do projeto.</p>}
-        {modo === "novo" ? <div className="g">
+        {modo === "novo" && <div className="g">
           <label className="m">Nome*<input value={c.name} onChange={e => setC({ ...c, name: e.target.value })} placeholder="Ex.: Tainá Souza" /></label>
           <label className="m">WhatsApp<input value={c.phone} onChange={e => setC({ ...c, phone: e.target.value })} placeholder="(31) 99999-9999" inputMode="tel" /></label>
           <label className="m">E-mail<input value={c.email} onChange={e => setC({ ...c, email: e.target.value })} type="email" /></label>
@@ -47,10 +66,12 @@ export default function NovoProjeto() {
           {CANAIS_COM_LINK.includes(c.source as any) && <>
             <label className="m">UTM — origem do link<input value={c.utm_source} onChange={e => setC({ ...c, utm_source: e.target.value })} placeholder="Ex.: instagram" /></label>
             <label className="m">UTM — campanha<input value={c.utm_campaign} onChange={e => setC({ ...c, utm_campaign: e.target.value })} placeholder="Ex.: cozinha-junho" /></label>
-          </>}</div>
-          : <label className="m">Cliente<select value={cid} onChange={e => setCid(e.target.value)}><option value="">Selecione…</option>{cs.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
+          </>}</div>}
+        {modo === "existente" && <label className="m">Cliente<select value={cid} onChange={e => setCid(e.target.value)}><option value="">Selecione…</option>{cs.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
+        {modo === "existente" && csLoaded && !cs.length && <p className="m">Nenhum cliente cadastrado ainda — use “Novo cliente” acima.</p>}
       </div>
       <div className="card"><div className="lbl">Projeto</div><div className="g">
+        <label className="m">Nome do projeto (opcional)<input value={p.name} onChange={e => setP({ ...p, name: e.target.value })} placeholder="Ex.: Cozinha Planejada — Teste" /></label>
         <label className="m">Ambiente*<input value={p.title} onChange={e => setP({ ...p, title: e.target.value })} placeholder="Ex.: Cozinha, Móvel da sala" /></label>
         <label className="m">Etapa inicial<select value={p.stage} onChange={e => setP({ ...p, stage: e.target.value })}>{STAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         <label className="m">Valor estimado (R$)<input value={p.value} onChange={e => setP({ ...p, value: e.target.value })} inputMode="decimal" placeholder="Opcional" /></label>

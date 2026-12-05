@@ -21,7 +21,7 @@ export default function Compras() {
   const [open, setOpen] = useState(false); const [busca, setBusca] = useState(""); const [st, setSt] = useState<typeof FILTRO[number]>("todas");
   const [nf, setNf] = useState(false);
   const load = async () => {
-    const r = await db().from("purchase_orders").select("*, suppliers(name), projects(title)").eq("org_id", org!).order("created_at", { ascending: false });
+    const r = await db().from("purchase_orders").select("*, suppliers(name), projects(title,name)").eq("org_id", org!).order("created_at", { ascending: false });
     const rows = r.data ?? []; setL(rows);
     // Foto da NF: link assinado por compra (o bucket é privado).
     const urls: Record<string, string> = {};
@@ -31,8 +31,8 @@ export default function Compras() {
     }));
     setNfUrls(urls);
   };
-  useEffect(() => { if (!org) return; load(); db().from("suppliers").select("id,name").eq("org_id", org).order("name").then(r => setSup(r.data ?? [])); db().from("projects").select("id,title").eq("org_id", org).order("created_at", { ascending: false }).then(r => setPrj(r.data ?? [])); }, [org]);
-  const lista = useMemo(() => (l ?? []).filter(x => (st === "todas" || x.status === st) && (!busca || `${x.item} ${x.suppliers?.name ?? ""} ${x.projects?.title ?? ""} ${x.nf ?? ""}`.toLowerCase().includes(busca.toLowerCase()))), [l, busca, st]);
+  useEffect(() => { if (!org) return; load(); db().from("suppliers").select("id,name").eq("org_id", org).order("name").then(r => setSup(r.data ?? [])); db().from("projects").select("id,title,name").eq("org_id", org).order("created_at", { ascending: false }).then(r => setPrj(r.data ?? [])); }, [org]);
+  const lista = useMemo(() => (l ?? []).filter(x => (st === "todas" || x.status === st) && (!busca || `${x.item} ${x.suppliers?.name ?? ""} ${x.projects?.name ?? x.projects?.title ?? ""} ${x.nf ?? ""}`.toLowerCase().includes(busca.toLowerCase()))), [l, busca, st]);
   const total = useMemo(() => lista.reduce((s, x) => s + Number(x.custo ?? 0), 0), [lista]);
   const h = hoje();
   const pagoTag = (x: any) => x.pago_em ? { t: `pago ${dataBR(x.pago_em.slice(0, 10))}`, c: "g" } : x.venc_pagto && x.venc_pagto < h ? { t: "vencido", c: "r" } : { t: "a pagar", c: "y" };
@@ -64,7 +64,7 @@ export default function Compras() {
   const patch = async (x: any, o: any) => { const r = await db().from("purchase_orders").update(o).eq("id", x.id); if (r.error) toast(r.error.message, "err"); else load(); };
   const canSave = f.item.trim() && f.supplier_id && f.forma && f.venc_pagto;
   return <div>
-    <div className="ph"><div><h1>Compras</h1><p>{lista.length} compra(s) · total {brl(total)}.</p></div>
+    <div className="ph"><div><h1>Compras</h1><p>{l === null ? "Carregando…" : `${lista.length} compra(s) · total ${brl(total)}.`}</p></div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button className="s" onClick={() => setNf(v => !v)}>{nf ? "Fechar leitura de NF" : "Ler nota fiscal"}</button>
         <button onClick={() => setOpen(true)}>+ Nova compra</button>
@@ -80,7 +80,7 @@ export default function Compras() {
     {l && !lista.length && <p className="m">{busca || st !== "todas" ? "Nada encontrado com esses filtros." : "Nenhuma compra registrada."}</p>}
     <div className="cards">{lista.map(x => { const pg = pagoTag(x); return <div key={x.id} className="card">
       <b>{x.item}</b>
-      <span className="m">{x.suppliers?.name ?? "Sem fornecedor"} · {x.projects?.title ?? "Sem projeto"}</span>
+      <span className="m">{x.suppliers?.name ?? "Sem fornecedor"} · {x.projects?.name ?? x.projects?.title ?? "Sem projeto"}</span>
       <span>{brl(Number(x.custo ?? 0))} {x.forma ? `· ${x.forma}` : ""} {x.prazo && `· entrega ${dataBR(x.prazo)}`}</span>
       <span><span className={`tag ${pg.c}`}>{pg.t}</span>{x.venc_pagto && !x.pago_em && <span className="m"> · vence {dataBR(x.venc_pagto)}</span>}</span>
       {x.nf && <span className="m">NF {x.nf}{x.nf_foto && nfUrls[x.id] && <> · <a className="lnk" href={nfUrls[x.id]} target="_blank" rel="noreferrer">ver foto da NF</a></>}</span>}
@@ -92,7 +92,7 @@ export default function Compras() {
       <label>O que está comprando<input value={f.item} onChange={e => setF({ ...f, item: e.target.value })} placeholder="Ex.: Chapa MDF 18 mm" /></label>
       <label>Fornecedor (obrigatório)<select value={f.supplier_id} onChange={e => setF({ ...f, supplier_id: e.target.value })}><option value="">Escolha o fornecedor…</option>{sup.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
       {!sup.length && <p className="m">Nenhum fornecedor cadastrado — cadastre um em Fornecedores primeiro.</p>}
-      <label>Projeto<select value={f.project_id} onChange={e => setF({ ...f, project_id: e.target.value })}><option value="">—</option>{prj.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
+      <label>Projeto<select value={f.project_id} onChange={e => setF({ ...f, project_id: e.target.value })}><option value="">—</option>{prj.map(p => <option key={p.id} value={p.id}>{p.name ?? p.title}</option>)}</select></label>
       <label>Valor (R$)<input value={f.custo} onChange={e => setF({ ...f, custo: e.target.value })} inputMode="decimal" /></label>
       <label>Forma de pagamento (obrigatória)<select value={f.forma} onChange={e => setF({ ...f, forma: e.target.value })}><option value="">Escolha…</option>{FORMAS.map(k => <option key={k} value={k}>{k}</option>)}</select></label>
       <label>Situação do pagamento<select value={f.pago} onChange={e => setF({ ...f, pago: e.target.value as "a_pagar" | "pago" })}><option value="a_pagar">A pagar</option><option value="pago">Já pago</option></select></label>

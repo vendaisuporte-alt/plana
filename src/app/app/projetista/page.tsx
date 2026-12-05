@@ -61,7 +61,7 @@ export default function Projetista() {
   // até ser vinculado a um projeto — designs.project_id não aceita nulo.
   const AVULSO_KEY = "plana:projetista-avulso:v1";
   const [linkPid, setLinkPid] = useState(""); const [linkTitle, setLinkTitle] = useState(""); const [linkCid, setLinkCid] = useState("");
-  const [allProjects, setAllProjects] = useState<{ id: string; title: string }[]>([]);
+  const [allProjects, setAllProjects] = useState<{ id: string; title: string; name?: string | null }[]>([]);
   const [allClients, setAllClients] = useState<{ id: string; name: string }[]>([]);
   const [busyLink, setBusyLink] = useState(false);
   const [parts, setParts] = useState<PartRow[]>([]);
@@ -103,7 +103,7 @@ export default function Projetista() {
   // Listas para vincular o desenho avulso a um projeto/cliente existente.
   useEffect(() => {
     if (!org) return;
-    db().from("projects").select("id,title").eq("org_id", org).order("created_at", { ascending: false }).limit(50).then(r => setAllProjects((r.data ?? []) as { id: string; title: string }[]));
+    db().from("projects").select("id,title,name").eq("org_id", org).order("created_at", { ascending: false }).limit(50).then(r => setAllProjects((r.data ?? []) as { id: string; title: string; name?: string | null }[]));
     db().from("contacts").select("id,name").eq("org_id", org).order("name").then(r => setAllClients((r.data ?? []) as { id: string; name: string }[]));
   }, [org]);
 
@@ -188,7 +188,7 @@ export default function Projetista() {
 
   useEffect(() => {
     if (!org) return; // sem pid = projetista avulso: o 3D abre mesmo assim
-    db().from("projects").select("title,contacts(name)").eq("id", pid).single().then(r => setTitle(`${(r.data as any)?.contacts?.name ?? ""}: ${r.data?.title ?? ""}`));
+    db().from("projects").select("title,name,contacts(name)").eq("id", pid).single().then(r => setTitle(`${(r.data as any)?.contacts?.name ?? ""}: ${(r.data as any)?.name ?? r.data?.title ?? ""}`));
     const post = (m: any) => fr.current?.contentWindow?.postMessage(m, location.origin);
     const say = (msg: string) => post({ t: "status", msg });
     const ev = (kind: string, t: string) => pid ? db().from("timeline_events").insert({ org_id: org, project_id: pid, kind, title: t }) : Promise.resolve();
@@ -415,14 +415,14 @@ export default function Projetista() {
     {PROJETISTA_PAUSADO && !pid && <div className="card">
       <div className="lbl">Escolha o projeto</div>
       <p className="m">A calculadora e a importação são por projeto — escolha um para continuar.</p>
-      <label>Projeto<select value={linkPid} onChange={e => { setLinkPid(e.target.value); if (e.target.value) router.push(`/app/projetista?project=${e.target.value}`); }}><option value="">Selecione o projeto…</option>{allProjects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
+      <label>Projeto<select value={linkPid} onChange={e => { setLinkPid(e.target.value); if (e.target.value) router.push(`/app/projetista?project=${e.target.value}`); }}><option value="">Selecione o projeto…</option>{allProjects.map(p => <option key={p.id} value={p.id}>{p.name ?? p.title}</option>)}</select></label>
     </div>}
     {!pid && !PROJETISTA_PAUSADO && <div className="card" style={{ borderLeft: "3px solid var(--acc)" }}>
       <div className="lbl">Projetista avulso</div>
       <p className="m">Você está desenhando sem projeto. Clique em <b>Salvar</b> no 3D para guardar o desenho neste aparelho e depois vincule a um projeto — ou crie um projeto novo a partir dele (com cliente ou sem cliente, ex.: peças de pronta entrega). Peças, custos, foto do ambiente e proposta só entram depois de vincular.</p>
       <div className="f">
         <label>Vincular a um projeto existente
-          <select value={linkPid} onChange={e => setLinkPid(e.target.value)}><option value="">Selecione o projeto…</option>{allProjects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select>
+          <select value={linkPid} onChange={e => setLinkPid(e.target.value)}><option value="">Selecione o projeto…</option>{allProjects.map(p => <option key={p.id} value={p.id}>{p.name ?? p.title}</option>)}</select>
         </label>
         <label>Ou criar projeto novo (título)
           <input value={linkTitle} placeholder="Ex.: Cozinha — pronta entrega" onChange={e => setLinkTitle(e.target.value)} />

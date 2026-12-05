@@ -61,12 +61,12 @@ function SearchBox({ org }: { org?: string }) {
       const like = `%${t}%`;
       const [c, p, s] = await Promise.all([
         db().from("contacts").select("id,name").eq("org_id", org).ilike("name", like).limit(4),
-        db().from("projects").select("id,title,contacts(name)").eq("org_id", org).ilike("title", like).limit(4),
+        db().from("projects").select("id,title,name,contacts(name)").eq("org_id", org).ilike("title", like).limit(4),
         db().from("suppliers").select("id,name").eq("org_id", org).ilike("name", like).limit(4),
       ]);
       setRes([
         ...(c.data ?? []).map((x: any) => ({ label: x.name, sub: "Cliente", href: `/app/gestao/clientes/${x.id}` })),
-        ...(p.data ?? []).map((x: any) => ({ label: x.title, sub: `Projeto · ${x.contacts?.name ?? ""}`, href: `/app/projetos/${x.id}` })),
+        ...(p.data ?? []).map((x: any) => ({ label: x.name ?? x.title, sub: `Projeto · ${x.contacts?.name ?? ""}`, href: `/app/projetos/${x.id}` })),
         ...(s.data ?? []).map((x: any) => ({ label: x.name, sub: "Fornecedor", href: `/app/gestao/fornecedores/${x.id}` })),
       ]);
       setOpen(true);
