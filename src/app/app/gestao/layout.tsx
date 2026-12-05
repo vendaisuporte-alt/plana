@@ -1,9 +1,8 @@
-import GestaoTabs from "@/components/GestaoTabs";
 import GestaoGuard from "@/components/GestaoGuard";
 
-// Fase UX: os estilos da Gestão (.gtabs, .kpi, .bar, .frow, .tag, .lnk)
-// passaram para src/app/globals.css. Este layout só mantém as abas da
-// Gestão e a guarda de permissão.
+// Correção: as abas da Gestão (GestaoTabs, em laranja) duplicavam o menu
+// lateral principal, que já tem a seção Gestão. A navegação lateral é a
+// única; este layout só mantém a guarda de permissão.
 export default function GestaoLayout({ children }: { children: React.ReactNode }) {
-  return <div className="w"><GestaoTabs /><GestaoGuard>{children}</GestaoGuard></div>;
+  return <div className="w"><GestaoGuard>{children}</GestaoGuard></div>;
 }

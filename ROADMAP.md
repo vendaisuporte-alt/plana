@@ -2,9 +2,21 @@
 
 Objetivo: uma plataforma completa para marcenaria de planejados, do primeiro contato do cliente até a entrega, o recebimento total e o pós-venda.
 
-Legenda: ✅ pronto e no ar · 🟡 pronto nesta entrega (precisa de deploy) · 🔜 próximo · 💡 planejado
+Legenda: ✅ pronto e no ar · 🟡 pronto nesta entrega (precisa de deploy) · 🔴 urgente, corrigido nesta entrega · 🔜 próximo · 💡 planejado
 
 ---
+
+## Ordem de execução (prioridades)
+
+O negócio é venda consultiva de ticket alto e ciclo longo (lead → visita → orçamento → produção → instalação → pós-venda). Cada dia com uma proposta parada ou um lead sem retorno é dinheiro parado — por isso a ordem é: primeiro nada quebrado, depois saber de onde vem o cliente, depois acelerar o que já está no funil, e só então construir coisa nova.
+
+1. 🔴 **Nada quebrado (esta entrega)** — Compras abrindo, Equipe carregando, navegação da Gestão sem duplicidade, cadastro de cliente/fornecedor salvando de verdade. Sem isso, o resto não importa.
+2. 🟡 **Canais e indicação (esta entrega)** — saber de onde vem cada cliente (canal + UTM + quem indicou) para investir no canal certo.
+3. 💡 **Follow-up de propostas paradas (próximo)** — proposta enviada e sem resposta é o maior vazamento de receita do funil. Lembretes em 3, 7 e 15 dias, com o próximo passo visível na tela Hoje.
+4. 💡 **Entrega e pós-venda (depois)** — checklist de instalação com fotos, termo de aceite, garantia/chamados, NPS e pedido de indicação: é de onde vem o próximo cliente barato (indicação) e a recompra.
+5. 🔜 **Fase 2 — Projetista** — várias peças por projeto, cores e foto do ambiente.
+6. 💡 **Fase 4 — Operação e financeiro avançado** — estoque, agenda, cobrança Pix/boleto, DRE.
+7. 💡 **Fase 5 — Plataforma e robustez** — permissões finas, auditoria, PWA/offline, testes/CI.
 
 ## Fase 0: Base (✅ no ar)
 - ✅ Login, organização (empresa), equipe e convites com papéis: dono, vendedor, projetista, produção, montador
@@ -33,6 +45,22 @@ Reformulação aprovada pelo usuário (protótipo "Nova interface Plana"): a pla
 5. 🟡 **Deduplicação**: Compras, Financeiro e Cliente têm um lugar cada — sem duplicar o que já existe no projeto; busca global (cliente, projeto, fornecedor) no topo do app
 6. 🟡 **Design system mínimo e mobile de obra**: tokens em `globals.css` (cor de destaque, radius, sombras), componentes `Toast`/`Drawer`/`Skeleton`, toast no lugar de `alert()` para sucesso, skeleton no lugar de "Carregando…", tabelas densas virando cards no celular e menu lateral adaptado
 
+## Correções urgentes (🔴 feito nesta entrega)
+Bugs encontrados no uso real, logo depois do merge da Fase UX. Causa raiz corrigida em cada um — nada só escondido.
+1. 🔴 **Compras quebrava ao abrir** (`/app/gestao/compras` → "A client-side exception has occurred"): `Compras` e a ficha do fornecedor importavam `brl` de `@/lib/gestao`, mas essa função não existe lá (só `brl2`) — o valor chegava como `undefined` e `brl(...)` derrubava a renderização. O `next.config.mjs` ignora erros de TypeScript, então o build da Vercel passava e só o navegador quebrava. Correção: `brl` importado de `@/lib/pricing` (a fonte canônica) nas duas páginas e exportado também em `@/lib/gestao` como alias, para não acontecer de novo. Verificado: nenhum outro import inexistente no projeto (varredura de todos os imports de `@/lib/*`).
+2. 🔴 **Equipe só ficava carregando** (`/app/equipe`): o skeleton aparecia sempre que a lista estava vazia — mesmo depois de carregada ou com erro de leitura — então a página nunca saía do "carregando". Correção: estado `loaded` (skeleton só durante o carregamento, mensagem de vazio depois, erro vira toast). Junto: a página comparava o papel com `"owner"`, mas no banco o dono é `"dono"` — o botão de convite nunca aparecia. E o padrão do convite era `"comercial"`, papel que nenhum outro código reconhece (a Gestão barrava quem entrava com ele). Taxonomia alinhada nos papéis do banco (`dono`, `vendedor`, `projetista`, `producao`, `montador`); `src/lib/rbac.ts` normaliza os aliases antigos (`owner` → `dono`, `comercial` → `vendedor`), então convites e memberships antigos continuam válidos, e o padrão do convite volta a ser `vendedor`.
+3. 🔴 **Gestão duplicada (abas em laranja)**: a Gestão tinha duas navegações com os mesmos 5 links — o menu lateral (manter) e a barra de abas `GestaoTabs` em laranja no topo de cada página (remover). Correção: `GestaoTabs` desativado e removido do layout da Gestão; o menu lateral é a navegação única.
+4. 🔴 **Cadastro de cliente e de fornecedor não salvava**: as páginas da Gestão usavam `origem`/`note`, colunas que nunca existiram no banco (`contacts` tem `source`/`notes`, `suppliers` tem `notes`) — o Supabase rejeitava o insert/update. Correção: campos alinhados com o banco (`source`/`notes`) nas páginas de Clientes e Fornecedores (lista e ficha).
+5. 🔴 **Botões Salvar/Cancelar dos drawers não apareciam** (achado na verificação desta entrega, `npx tsc --noEmit`): todas as páginas passam `footer` ao `Drawer`, mas o componente não aceitava nem renderizava essa prop — os botões eram descartados em silêncio e não havia como salvar nada dentro de um drawer. Correção: `Drawer` passa a aceitar e renderizar `footer` (com estilo `.drawer-f`). Aproveitado para corrigir também um erro de tipo em `gestao/page.tsx` (`prox(d: Date)` → `d: number`, sem efeito em runtime) e para dar estilo aos filtros `.filtros` (Compras, Financeiro e Clientes por canal), que não tinham regra de CSS.
+
+## Canais de origem e indicação (🟡 feito nesta entrega)
+De onde vem cada cliente, para investir no canal certo — pedido do usuário, parte da Fase 3 (captação).
+- 🟡 **Canal do cliente**: `contacts.source` passa a ser uma lista fechada (`CANAIS` em `src/lib/gestao.ts`): Indicação, Instagram, TikTok, Facebook, WhatsApp, Google, Landing page, Showroom, Arquiteto(a), Cliente antigo, Outros. Vale no cadastro de cliente, na ficha e no formulário de novo projeto/lead. Valores livres antigos são normalizados pela migration.
+- 🟡 **UTM do link**: `utm_source`, `utm_medium`, `utm_campaign` em `contacts` — preenchidos quando o canal é um link (Instagram, TikTok, Facebook, Google, Landing page), para medir qual link/campanha trouxe o cliente.
+- 🟡 **Indicação**: canal "Indicação" registra quem indicou (`indicado_por`), na criação do lead e na ficha do cliente.
+- 🟡 **Resumo por canal na aba Clientes**: contagem de clientes por canal, com filtro por canal ao clicar.
+- 🟡 **Migration `supabase/0008_canais.sql`**: só aditiva e idempotente (novas colunas + normalização dos valores antigos de `source` + índice). Arquivo subido ao repositório; **ainda não rodada no Supabase** — rodar no SQL Editor ou via API antes de usar os novos campos em produção.
+
 ## Fase 2: Projetista e renderização (🔜 próximo)
 Pedido: escolher cores, simular a peça no ambiente do cliente, várias peças por projeto, ferramentas estilo SketchUp.
 Hoje `designs.project_id` é **UNIQUE** (um desenho por projeto). Isto precisa mudar primeiro.
@@ -45,13 +73,14 @@ Hoje `designs.project_id` é **UNIQUE** (um desenho por projeto). Isto precisa m
 
 ## Fase 3: Ciclo completo do cliente (💡)
 **Pré-venda**
-- Captação: formulário público e link de WhatsApp que criam o lead; origem rastreada
+- 🟡 Captação: origem do cliente rastreada por canal + UTM + indicação (feito nesta entrega — ver "Canais de origem e indicação" acima)
+- Captação: formulário público e link de WhatsApp que criam o lead
 - Qualificação (score), agenda de visitas técnicas e lembretes
-- Follow-up automático de propostas paradas (3, 7, 15 dias)
+- 💡 **Follow-up de propostas paradas (PRÓXIMO — maior retorno)**: proposta enviada sem resposta em 3, 7 e 15 dias gera lembrete na tela Hoje e no WhatsApp do vendedor, com o próximo passo e o link da proposta. Numa venda de ticket alto e ciclo longo, proposta parada é o maior vazamento de receita do funil — antes de construir qualquer coisa nova, fechar esse vazamento. *Proposta, não implementada nesta entrega.*
+- 💡 **Qual canal traz o melhor cliente**: com o canal registrado, cruzar canal × taxa de aprovação × ticket médio — para decidir onde investir (Instagram, indicação, arquiteto). *Proposta, não implementada nesta entrega.*
 
 **Entrega e pós-venda**
-- Checklist de instalação com fotos; termo de entrega e aceite por link (assinatura)
-- Garantia e **chamados de assistência** (abertura pelo cliente por link, prazo, custo)
+- 💡 **Checklist de entrega e garantia (DEPOIS — segunda prioridade)**: checklist de instalação com fotos, termo de entrega e aceite por link, garantia e chamados de assistência (abertura pelo cliente por link, prazo, custo). É o que protege a margem depois da venda e gera a próxima indicação. *Proposta, não implementada nesta entrega.*
 - Pesquisa de satisfação (NPS) e pedido de indicação após a entrega
 - Manutenção programada e campanhas de recompra por ambiente
 
@@ -74,10 +103,12 @@ Hoje `designs.project_id` é **UNIQUE** (um desenho por projeto). Isto precisa m
 ---
 
 ## Dívida técnica (resolver cedo)
-1. `typescript.ignoreBuildErrors` e `eslint.ignoreDuringBuilds` seguem ligados. Isso já escondeu um erro real de import. Rodar `npx tsc --noEmit` localmente, corrigir e **desligar**
+1. `typescript.ignoreBuildErrors` e `eslint.ignoreDuringBuilds` seguem ligados. Isso já escondeu dois erros reais de import: `src/lib/rbac.ts` inexistente (PR #7, build da Vercel falhou) e `brl` importado de `@/lib/gestao`, onde não existe (quebrou Compras no navegador, com o build passando). Rodar `npx tsc --noEmit` localmente, corrigir e **desligar**
 2. Vercel Hobby é para uso não comercial: migrar para Pro antes de operar com clientes reais
 3. Funções `SECURITY DEFINER` expostas ao `anon` (esperado só para os links por token: `get_proposal`, `approve_proposal`, `get_contract`, `sign_contract`, `get_invite`). Revogar `EXECUTE` de `anon` em `create_org`, `is_member`, `is_owner` e `accept_invite`; fixar `search_path` em `ping`
 4. Ativar "Leaked password protection" no Supabase (Authentication)
 5. Recriar `CF_API_TOKEN` na Vercel como variável **Sensitive** e marcar as variáveis também para Preview
 6. Indicadores da Fase 1 são calculados no navegador: com milhares de registros, mover para funções/views SQL
-7. ✅ Duas versões de `useOrg` e do menu (`Nav`) convivem; unificar e incluir o link "Gestão" no menu principal — resolvido na Fase UX (menu único em `src/app/app/layout.tsx`, `GestaoTabs` só com as abas da Gestão, `Nav.tsx` desativado, `useGestaoOrg` delega para o `OrgCtx`)
+7. ✅ Duas versões de `useOrg` e do menu (`Nav`) convivem; unificar e incluir o link "Gestão" no menu principal — resolvido na Fase UX (menu único em `src/app/app/layout.tsx`, `Nav.tsx` desativado, `useGestaoOrg` delega para o `OrgCtx`); as abas duplicadas `GestaoTabs` foram desativadas nesta entrega, deixando o menu lateral como navegação única
+8. ✅ Taxonomia de papéis: a página de Equipe usava `"owner"`/`"comercial"`, que não existem no banco — resolvido nesta entrega (`src/lib/rbac.ts` com papéis canônicos `dono`/`vendedor`/… e normalização dos aliases antigos)
+9. ✅ Campos de cliente/fornecedor: as páginas da Gestão usavam `origem`/`note`, colunas que nunca existiram no banco — resolvido nesta entrega (uso de `source`/`notes`, os campos reais de `contacts`/`suppliers`)

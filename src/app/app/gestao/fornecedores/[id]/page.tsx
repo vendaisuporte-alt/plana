@@ -10,12 +10,12 @@ import { brl, dataBR, diasEntre, hoje } from "@/lib/gestao";
 export default function Fornecedor() {
   const toast = useToast();
   const { id } = useParams<{ id: string }>(); const { org } = useGestaoOrg();
-  const [s, setS] = useState<any>(null); const [f, setF] = useState({ name: "", category: "", phone: "", prazo_medio_dias: "", note: "" });
+  const [s, setS] = useState<any>(null); const [f, setF] = useState({ name: "", category: "", phone: "", prazo_medio_dias: "", notes: "" });
   const [open, setOpen] = useState(false); const [po, setPo] = useState<any[]>([]);
-  useEffect(() => { if (org) db().from("suppliers").select("*").eq("id", id).eq("org_id", org).maybeSingle().then(r => { setS(r.data); setF({ name: r.data?.name ?? "", category: r.data?.category ?? "", phone: r.data?.phone ?? "", prazo_medio_dias: r.data?.prazo_medio_dias ?? "", note: r.data?.note ?? "" }); }); }, [id, org]);
+  useEffect(() => { if (org) db().from("suppliers").select("*").eq("id", id).eq("org_id", org).maybeSingle().then(r => { setS(r.data); setF({ name: r.data?.name ?? "", category: r.data?.category ?? "", phone: r.data?.phone ?? "", prazo_medio_dias: r.data?.prazo_medio_dias ?? "", notes: r.data?.notes ?? "" }); }); }, [id, org]);
   useEffect(() => { if (org) db().from("purchase_orders").select("*, projects(title)").eq("supplier_id", id).eq("org_id", org).order("created_at", { ascending: false }).then(r => setPo(r.data ?? [])); }, [id, org]);
   async function save() {
-    const r = await db().from("suppliers").update({ name: f.name, category: f.category || null, phone: f.phone || null, prazo_medio_dias: f.prazo_medio_dias ? Number(f.prazo_medio_dias) : null, note: f.note || null }).eq("id", id).eq("org_id", org);
+    const r = await db().from("suppliers").update({ name: f.name, category: f.category || null, phone: f.phone || null, prazo_medio_dias: f.prazo_medio_dias ? Number(f.prazo_medio_dias) : null, notes: f.notes || null }).eq("id", id).eq("org_id", org);
     if (r.error) return toast(r.error.message, "err"); setS({ ...s, ...f }); setOpen(false); toast("Fornecedor atualizado");
   }
   if (!s) return <div><Skeleton lines={5} /></div>;
@@ -39,7 +39,7 @@ export default function Fornecedor() {
       <label>Categoria<input value={f.category} onChange={e => setF({ ...f, category: e.target.value })} placeholder="Chapas, Ferragens, Tintas…" /></label>
       <label>Telefone<input value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></label>
       <label>Prazo médio (dias)<input value={f.prazo_medio_dias} onChange={e => setF({ ...f, prazo_medio_dias: e.target.value })} inputMode="numeric" /></label>
-      <label>Observações<textarea rows={3} value={f.note} onChange={e => setF({ ...f, note: e.target.value })} /></label>
+      <label>Observações<textarea rows={3} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} /></label>
     </Drawer>
   </div>;
 }

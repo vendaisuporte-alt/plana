@@ -20,7 +20,7 @@ export default function GestaoPainel() {
       if (a.error) setMsg(a.error.message); setL((a.data ?? []) as Fluxo[]); setContatos(b.count ?? 0); setPs(c.data ?? []);
     });
   }, [org]);
-  const h = hoje(); const prox = (d: Date) => { const r = new Date(h); r.setDate(r.getDate() + d); return r.toISOString().slice(0, 10); };
+  const h = hoje(); const prox = (d: number) => { const r = new Date(h); r.setDate(r.getDate() + d); return r.toISOString().slice(0, 10); };
   const soma30 = (kind: "entrada" | "saida") => soma(l ?? [], x => x.kind === kind && !x.pago_em && dataCaixa(x) >= h && dataCaixa(x) <= prox(30) ? num(x.valor) : 0);
   const atraso = useMemo(() => (l ?? []).filter(x => !x.pago_em && atrasado(x)).reduce((s, x) => s + num(x.valor), 0), [l]);
   const saldo = useMemo(() => soma(l ?? [], x => x.pago_em ? (x.kind === "entrada" ? num(x.valor) : -num(x.valor)) : 0), [l]);
@@ -44,7 +44,7 @@ export default function GestaoPainel() {
     </div>
     <div className="card"><h3>Próximos vencimentos</h3>
       {!l.filter(x => !x.pago_em && dataCaixa(x) >= h).slice(0, 6).length && <p className="m">Nada a vencer por aqui.</p>}
-      {l.filter(x => !x.pago_em && dataCaixa(x) >= h).slice(0, 6).map(x => <p key={x.source + x.id} style={{ margin: "8px 0" }}>
+      {l.filter(x => !x.pago_em && dataCaixa(x) >= h).slice(0, 6).map(x => <p key={x.origem + x.id} style={{ margin: "8px 0" }}>
         <b>{x.descricao}</b><br /><span className="m">{dataCaixa(x).split("-").reverse().join("/")} · {x.kind === "entrada" ? "+" : "−"}{brl(num(x.valor))}</span></p>)}
       <p style={{ marginTop: 12 }}><Link className="lnk" href="/app/gestao/financeiro">Ver o financeiro →</Link></p>
     </div>

@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { db } from "@/lib/browser";
 import { useGestaoOrg } from "@/lib/useGestaoOrg";
 import { Drawer, Skeleton, useToast } from "@/components/ui";
-import { brl, num, dataBR, diasEntre, hoje } from "@/lib/gestao";
+import { brl } from "@/lib/pricing";
+import { num, dataBR, diasEntre, hoje } from "@/lib/gestao";
 
 const STATUS = { a_comprar: "A comprar", pedido: "Pedido feito", recebido: "Recebido" } as const;
 const FILTRO = ["todas", "a_comprar", "pedido", "recebido"] as const;
