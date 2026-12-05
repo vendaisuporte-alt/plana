@@ -51,15 +51,23 @@ export default function NfImport({ org, onDone }: { org: string; onDone?: () => 
     db().from("materials").select("id,name,type,unit,thickness_mm").eq("org_id", org).eq("active", true).order("name").then(x => setMats(x.data ?? []));
   }, [org]);
 
+  // Lê a resposta como JSON quando há JSON; se o servidor devolver HTML
+  // (ex.: 500), mostra o status em vez do erro de parse do JSON.
+  async function lerJson(res: Response): Promise<{ ok: boolean; body: any }> {
+    const txt = await res.text();
+    try { return { ok: res.ok, body: JSON.parse(txt) }; }
+    catch { return { ok: false, body: { error: `O servidor respondeu com erro (HTTP ${res.status}). Tente de novo.` } }; }
+  }
+
   async function ler() {
     if (!file) return;
     setBusy(true); setErro(""); setR(null); setResumo(null);
     const fd = new FormData(); fd.set("file", file); fd.set("org_id", org);
     try {
       const res = await fetch("/api/nf/ler", { method: "POST", headers: { Authorization: `Bearer ${await bearer()}` }, body: fd });
-      const j = await res.json();
+      const { body: j, ok } = await lerJson(res);
       setBusy(false);
-      if (!res.ok) return setErro(j.error ?? "Falha ao ler a NF.");
+      if (!ok) return setErro(j.error ?? "Falha ao ler a NF.");
       setR(j);
       setFornNome(j.fornecedor.nome ?? "");
       setFornCnpj(j.fornecedor.cnpj ?? "");
@@ -95,9 +103,9 @@ export default function NfImport({ org, onDone }: { org: string; onDone?: () => 
           forma: forma || null, vencimento: vencimento || null, pago,
         }),
       });
-      const j = await res.json();
+      const { body: j, ok } = await lerJson(res);
       setBusy(false);
-      if (!res.ok) return toast(j.error ?? "Falha ao gravar a NF.", "err");
+      if (!ok) return toast(j.error ?? "Falha ao gravar a NF.", "err");
       setResumo(j); setR(null);
       toast("NF gravada — materiais e preços atualizados com o valor pago de fato");
       onDone?.();
