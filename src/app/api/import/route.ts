@@ -38,7 +38,13 @@ export async function POST(req: NextRequest) {
   const parts = parsed.parts; const warnings = parsed.warnings;
   const cp = plan(parts);
   const importedMaterials = [...new Map(parts.filter(p => p.material).map(p => [p.material!, { name: p.material!, thicknessMm: p.thickness_mm }])).values()];
-  const summary = { parts: parts.length, mapping: (parsed as any).mapping ?? {}, warnings, sheets: cp.total, utilization: cp.utilization, oversize: cp.oversize, materials: importedMaterials };
+  // A prévia precisa da lista de peças (array), não só da contagem: o
+  // ImportWizard renderiza as peças, calcula o custo e confere os alertas
+  // sobre elas. Antes, `parts` era só o número (parts.length) e o primeiro
+  // acesso a prev.parts.map no render derrubava a página com
+  // "TypeError: prev.parts.map is not a function" (crash em produção,
+  // 5 dez 2026). A contagem continua disponível em `count`.
+  const summary = { parts, count: parts.length, mapping: (parsed as any).mapping ?? {}, warnings, sheets: cp.total, utilization: cp.utilization, oversize: cp.oversize, materials: importedMaterials };
   if (f.get("dry")) return NextResponse.json({ dry: true, kind: det.kind, source: det.source, ...summary });
 
   // Confirmar: cria materiais novos, guarda os mapeamentos e grava as peças
