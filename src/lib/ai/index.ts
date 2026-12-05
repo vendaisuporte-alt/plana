@@ -105,14 +105,14 @@ export const groq: TextProvider = {
   async chat(messages, o) {
     const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST", headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile", messages, ...(o?.json ? { response_format: { type: "json_object" } } : {}) }) });
+      body: JSON.stringify({ model: process.env.GROQ_MODEL ?? "openai/gpt-oss-120b", messages, ...(o?.json ? { response_format: { type: "json_object" } } : {}) }) });
     if (!r.ok) throw new Error(`groq ${r.status}: ${await r.text()}`);
     return (await r.json()).choices[0].message.content as string;
   },
 };
 // Visão do Groq — SÓ para imagem ou PDF escaneado de NF (sem camada de
 // texto). O caminho principal da NF é determinístico (parse.ts) e não usa
-// IA nem chave. Modelo: meta-llama/llama-4-scout-17b-16e-instruct (visão,
+// IA nem chave. Modelo: qwen/qwen3.8-27b (visão,
 // JSON mode, base64 até 4 MB), trocável por GROQ_VISION_MODEL. Sem
 // GROQ_API_KEY, a leitura de imagem devolve erro claro e o PDF com texto
 // continua funcionando.
@@ -125,7 +125,7 @@ export const groqVision = {
     const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: process.env.GROQ_VISION_MODEL ?? "meta-llama/llama-4-scout-17b-16e-instruct",
+        model: process.env.GROQ_VISION_MODEL ?? "qwen/qwen3.8-27b",
         messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: `data:${image.mime};base64,${image.base64}` } }] }],
         response_format: { type: "json_object" }, temperature: 0,
       }) });
