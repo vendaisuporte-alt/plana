@@ -11,7 +11,7 @@ export const maxDuration = 60;
 // POST multipart: file (PDF com texto, ou JPG/PNG/WebP da NF), org_id.
 // - PDF com camada de texto → leitura DETERMINÍSTICA (pdf-parse + regex):
 //   sem IA, sem chave. É o caminho principal.
-// - Imagem → visão do Groq (llama-4-scout). Sem GROQ_API_KEY, devolve erro
+// - Imagem → visão do Groq (qwen/qwen3.8-27b). Sem GROQ_API_KEY, devolve erro
 //   claro e o PDF com texto continua funcionando.
 // - PDF escaneado (sem texto): o servidor não rasteriza PDF para imagem,
 //   então a rota pede a foto da NF (JPG/PNG) — limitação documentada no PR.
