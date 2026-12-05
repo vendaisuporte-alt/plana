@@ -94,9 +94,11 @@ function findEmitente(lines: string[], cnpjLine: number): string | null {
 
 function findNumero(lines: string[]): string | null {
   for (const l of lines) {
-    if (!/n[ºo°]?\s*[\d.]|n[úu]mero|nota fiscal/i.test(l)) continue;
-    // "Nº 000.123.456" / "No 7788": grupos com ponto são um só número.
-    const m = l.match(/n[ºo°]?\s*([\d.]{3,15})/i);
+    if (!/n[ºo°]?\s*\.?\s*[\d.]|n[úu]mero|nota fiscal/i.test(l)) continue;
+    // "Nº 000.123.456" / "N. 000.123.456" / "No 7788": grupos com ponto são
+    // um só número. O ponto opcional depois do N é importante: em "N. 000…"
+    // o regex sem ele não casa (o grupo precisaria começar logo após o N).
+    const m = l.match(/n[ºo°]?\s*\.?\s*([\d.]{3,15})/i);
     if (m) { const d = m[1].replace(/\./g, "").replace(/^0+/, ""); if (d.length >= 1 && d.length <= 9) return d; }
     const m2 = l.match(/n[úu]mero[^0-9]{0,20}([\d.]{1,15})/i);
     if (m2) { const d = m2[1].replace(/\./g, "").replace(/^0+/, ""); if (d.length >= 1 && d.length <= 9) return d; }
@@ -142,6 +144,9 @@ function moneyAtEnd(l: string): { v: number; rest: string } | null {
 const stripCode = (s: string) => s.replace(/^\d{1,6}\s+/, "").trim();
 
 function parseItemLine(l: string): NfItem | null {
+  // Muitas notas trazem "R$" antes dos valores ("CH 4 R$ 189,90 R$ 759,60").
+  // Os padrões abaixo trabalham sem o símbolo, então ele é removido aqui.
+  l = l.replace(/R\$\s*/g, "");
   if (l.length < 8 || l.length > 200 || IGNORAR_LINHA.test(l)) return null;
   const moneyRe = /([\d]{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/;
   // Linha DANFE: "MDF BP BRANCO TX 15MM 44101100 CH 2,0000 189,90 379,80"
@@ -160,10 +165,18 @@ function parseItemLine(l: string): NfItem | null {
     if (q > 0 && u !== null && t !== null && Math.abs(q * u - t) <= Math.max(0.05, t * 0.02))
       return { descricao: stripCode(m[1]), quantidade: q, unidade: "un", valorUnitario: u, valorTotal: t, confianca: "alta" };
   }
-  // Linha terminada em dois valores: "... QTD UN VALOR_UNIT VALOR_TOTAL"
+  // Linha terminada em dois valores: "... UN QTD VALOR_UNIT VALOR_TOTAL"
+  // (unidade ANTES da quantidade, como na tabela do DANFE sem NCM).
   const end = moneyAtEnd(l);
   if (!end) return null;
   const total = end.v;
+  const mDanfe = end.rest.match(/^(.*?)\s+([A-Za-zÀ-ú]{1,2}\d?)\s+(\d+(?:[.,]\d{1,4})?)\s+([\d]{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})\s*$/);
+  if (mDanfe && UNIDADES.includes(mDanfe[2].toUpperCase().replace("Ç", "C"))) {
+    const q = parseFloat(mDanfe[3].replace(",", ".")), u = parseMoneyBR(mDanfe[4]);
+    if (q > 0 && u !== null && Math.abs(q * u - total) <= Math.max(0.05, total * 0.02) && mDanfe[1].trim().length >= 3)
+      return { descricao: stripCode(mDanfe[1]), quantidade: q, unidade: mDanfe[2].toUpperCase() === "M2" ? "m2" : mDanfe[2].toUpperCase(), valorUnitario: u, valorTotal: total, confianca: "alta" };
+  }
+  // Linha terminada em dois valores: "... QTD UN VALOR_UNIT VALOR_TOTAL"
   const m2 = end.rest.match(/^(.*?)\s+(\d+(?:[.,]\d{1,4})?)\s+([A-Za-zÀ-ú]{1,2}\d?)\s+([\d]{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})\s*$/);
   if (m2 && UNIDADES.includes(m2[3].toUpperCase().replace("Ç", "C"))) {
     const q = parseFloat(m2[2].replace(",", ".")), u = parseMoneyBR(m2[4]);
