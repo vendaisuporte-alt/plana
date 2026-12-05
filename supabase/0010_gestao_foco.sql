@@ -40,6 +40,10 @@ create policy contract_templates_rw on contract_templates for all
   using (is_member(org_id)) with check (is_member(org_id));
 
 -- ---- 4. v_fluxo com `data` e `forma` ----
+-- CREATE OR REPLACE VIEW não aceita colunas novas no meio da lista
+-- (o Postgres interpreta como renomeação — erro 42P16); por isso a view
+-- é derrubada antes de ser recriada.
+drop view if exists v_fluxo;
 create or replace view v_fluxo with (security_invoker = true) as
   select p.org_id, 'recebimento'::text as origem, p.id, 'entrada'::text as kind, coalesce(p.descricao,'Recebimento') as descricao, 'Projetos'::text as categoria,
     coalesce(p.valor,0) as valor, p.vencimento, case when p.status='pago' then coalesce(p.pago_em, p.created_at) end as pago_em,
