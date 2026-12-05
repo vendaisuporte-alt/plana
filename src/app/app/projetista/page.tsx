@@ -29,6 +29,13 @@ const SHEET_M2 = 2750 * 1840 / 1e6;
 
 type PartRow = { id: string; name: string; module: string | null; material: string | null; thickness_mm: number | null; length_mm: number; width_mm: number; qty: number; edges: string | null; raw: { ambiente?: string } | null };
 type Costs = { mat: number; fer: number; fita: number; mo: number; custo: number; preco: number; chapas: number; pieces: number; ml: number; byModule?: { mod: string; ambiente: string; pieces: number; areaM2: number; custoMaterial: number }[] };
+// Foto do ambiente: vive em designs.data.ambiente (nenhuma tabela nova).
+// photo é o caminho no bucket project-files (privado — exibido por link assinado);
+// marker é o ponto clicado na foto, em % da largura/altura, onde a peça vai ficar.
+type AmbienteFoto = { photo: string; ambiente: string; area: string; marker: { x: number; y: number } | null };
+const AMBIENTES = ["Cozinha", "Quarto", "Banheiro", "Sala", "Escritório", "Área gourmet", "Lavanderia", "Closet"];
+const AMBIENTE_EN: Record<string, string> = { Cozinha: "kitchen", Quarto: "bedroom", Banheiro: "bathroom", Sala: "living room", "Escritório": "home office", "Área gourmet": "gourmet area", Lavanderia: "laundry room", Closet: "walk-in closet" };
+type Sim = { id: string; output_path: string | null; created_at: string; url: string };
 
 // R$/m² do material da peça ("Branco TX 15 mm", "Fundo 6 mm", ...).
 function priceM2(material: string | null, s: Settings): number {
@@ -50,6 +57,17 @@ export default function Projetista() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [settingsSaved, setSettingsSaved] = useState(false); // false = tabela 0009 ainda não aplicada ou nunca salva
   const [savingSettings, setSavingSettings] = useState(false);
+  // Foto do ambiente + simulações (ver tipos no topo).
+  const [amb, setAmb] = useState<AmbienteFoto | null>(null);
+  const ambRef = useRef<AmbienteFoto | null>(null);
+  const [ambUrl, setAmbUrl] = useState("");
+  const [newAmbiente, setNewAmbiente] = useState("Cozinha");
+  const [uploading, setUploading] = useState(false);
+  const [sims, setSims] = useState<Sim[]>([]);
+  const [simResult, setSimResult] = useState<{ url: string; jobId: string } | null>(null);
+  const [simulating, setSimulating] = useState(false);
+  const [strength, setStrength] = useState(0.6);
+  useEffect(() => { ambRef.current = amb; }, [amb]);
 
   useEffect(() => { setPid(new URLSearchParams(location.search).get("project") ?? ""); }, []);
 
@@ -67,16 +85,29 @@ export default function Projetista() {
   // instantâneo de custos gravado no desenho e a última proposta.
   async function loadPanel() {
     if (!org || !pid) return;
-    const [pr, dg, cp, qt] = await Promise.all([
+    const [pr, dg, cp, qt, aj] = await Promise.all([
       db().from("parts").select("id,name,module,material,thickness_mm,length_mm,width_mm,qty,edges,raw").eq("project_id", pid).order("module").order("name"),
       db().from("designs").select("data").eq("project_id", pid).maybeSingle(),
       db().from("cutting_plans").select("sheets").eq("project_id", pid).order("created_at", { ascending: false }).limit(1),
       db().from("quotes").select("version,status,total").eq("project_id", pid).order("version", { ascending: false }).limit(1),
+      db().from("ai_jobs").select("id,output_path,created_at").eq("project_id", pid).in("kind", ["img2img", "inpaint"]).order("created_at", { ascending: false }).limit(6),
     ]);
     setParts((pr.data ?? []) as PartRow[]);
     setCosts((dg.data?.data as { costs?: Costs } | null)?.costs ?? null);
     setSheets(cp.data?.[0]?.sheets ?? null);
     setQuote(qt.data?.[0] ? { version: qt.data[0].version, status: qt.data[0].status, total: Number(qt.data[0].total ?? 0) } : null);
+    // Foto do ambiente salva no desenho + histórico de simulações da foto.
+    const a = (dg.data?.data as { ambiente?: AmbienteFoto } | null)?.ambiente ?? null;
+    if (a?.photo) {
+      setAmb(a); ambRef.current = a;
+      const u = await db().storage.from("project-files").createSignedUrl(a.photo, 3600);
+      setAmbUrl(u.data?.signedUrl ?? "");
+    }
+    const jobs = (aj.data ?? []) as { id: string; output_path: string | null; created_at: string }[];
+    const paths = jobs.map(j => j.output_path).filter((p): p is string => !!p);
+    const signed = paths.length ? (await db().storage.from("project-files").createSignedUrls(paths, 3600)).data ?? [] : [];
+    const byPath = new Map(signed.map(s => [s.path, s.signedUrl ?? ""]));
+    setSims(jobs.map(j => ({ ...j, url: j.output_path ? (byPath.get(j.output_path) ?? "") : "" })).filter(s => s.url));
     setPanelReady(true);
   }
   useEffect(() => { loadPanel(); }, [org, pid]);
@@ -87,7 +118,9 @@ export default function Projetista() {
     const post = (m: any) => fr.current?.contentWindow?.postMessage(m, location.origin);
     const say = (msg: string) => post({ t: "status", msg });
     const ev = (kind: string, t: string) => db().from("timeline_events").insert({ org_id: org, project_id: pid, kind, title: t });
-    const saveDesign = async (design: any) => (await db().from("designs").upsert({ org_id: org, project_id: pid, data: design, updated_at: new Date().toISOString() }, { onConflict: "project_id" })).error?.message;
+    // A foto do ambiente vive em designs.data.ambiente; o 3D não a conhece,
+    // então ela é fundida aqui a cada salvamento para não se perder.
+    const saveDesign = async (design: any) => (await db().from("designs").upsert({ org_id: org, project_id: pid, data: { ...design, ...(ambRef.current ? { ambiente: ambRef.current } : {}) }, updated_at: new Date().toISOString() }, { onConflict: "project_id" })).error?.message;
     const loadSettings = async (): Promise<Settings> => {
       const r = await db().from("projetista_settings").select("data").eq("org_id", org).maybeSingle();
       if (!r.error && r.data?.data && typeof r.data.data === "object") {
@@ -165,6 +198,94 @@ export default function Projetista() {
     toast("Custos da empresa salvos. Valem para os próximos projetos e para o 3D aberto ao salvar.", "ok");
   }
 
+  // ---- Foto do ambiente ----
+  // Grava a foto/marcação no desenho (designs.data.ambiente), fundindo com
+  // o resto do desenho para não apagar o 3D. Sem tabela nova, sem migration.
+  async function saveAmbiente(next: AmbienteFoto | null) {
+    if (!org || !pid) return;
+    const cur = ((await db().from("designs").select("data").eq("project_id", pid).maybeSingle()).data?.data ?? {}) as Record<string, unknown>;
+    const data = { ...cur, ...(next ? { ambiente: next } : {}) };
+    if (!next) delete data.ambiente;
+    const r = await db().from("designs").upsert({ org_id: org, project_id: pid, data, updated_at: new Date().toISOString() }, { onConflict: "project_id" });
+    if (r.error) toast(r.error.message, "err");
+  }
+  async function uploadPhoto(f: File) {
+    if (!org || !pid) return;
+    if (!/^image\//.test(f.type)) { toast("Envie uma foto (JPG ou PNG).", "err"); return; }
+    if (f.size > 10 * 1024 * 1024) { toast("A foto precisa ter menos de 10 MB.", "err"); return; }
+    setUploading(true);
+    const path = `${org}/${pid}/ambiente/${Date.now()}-${f.name.replace(/[^\w.]/g, "_")}`;
+    const up = await db().storage.from("project-files").upload(path, f);
+    setUploading(false);
+    if (up.error) { toast(up.error.message, "err"); return; }
+    const next: AmbienteFoto = { photo: path, ambiente: amb?.ambiente ?? newAmbiente, area: amb?.area ?? "", marker: null };
+    await saveAmbiente(next);
+    setAmb(next); ambRef.current = next; setSimResult(null);
+    setAmbUrl((await db().storage.from("project-files").createSignedUrl(path, 3600)).data?.signedUrl ?? "");
+    await db().from("timeline_events").insert({ org_id: org, project_id: pid, kind: "foto-ambiente", title: `Foto do ambiente enviada (${next.ambiente})` });
+    toast("Foto do ambiente salva no projeto.");
+  }
+  async function removePhoto() {
+    if (!org || !pid || !amb) return;
+    await saveAmbiente(null);
+    setAmb(null); ambRef.current = null; setAmbUrl(""); setSimResult(null);
+    toast("Foto do ambiente removida.");
+  }
+  // Clique na foto marca onde a peça vai ficar (em %); a marcação entra no
+  // prompt da simulação e fica salva junto com a foto.
+  function onPhotoClick(e: React.MouseEvent<HTMLDivElement>) {
+    if (!amb) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const next: AmbienteFoto = { ...amb, marker: { x: Math.round(((e.clientX - r.left) / r.width) * 100), y: Math.round(((e.clientY - r.top) / r.height) * 100) } };
+    setAmb(next); ambRef.current = next;
+    saveAmbiente(next);
+  }
+  function buildSimPrompt(): string {
+    if (!amb) return "";
+    const rows = parts.filter(p => (p.raw?.ambiente ?? "Cozinha") === amb.ambiente);
+    const mods = [...new Set(rows.map(p => p.module ?? "módulo"))];
+    const mats = [...new Set(rows.map(p => p.material).filter((m): m is string => !!m))];
+    const acab = settings.acab.map(a => a.nome).join(", ");
+    const onde = amb.area ? ` on the wall described as "${amb.area}"` : " on the main empty wall";
+    const ponto = amb.marker ? `, centered around ${amb.marker.x}% from the left and ${amb.marker.y}% from the top of the photo` : "";
+    return `custom built-in cabinetry for a ${AMBIENTE_EN[amb.ambiente] ?? amb.ambiente.toLowerCase()}${mods.length ? ` (${mods.join(", ")})` : ""}${mats.length ? ` in ${mats.join(", ")}` : ` in ${acab}`}, installed${onde}${ponto}, keep the rest of the room, floor, windows and lighting exactly as in the photo`;
+  }
+  // A API de render aceita foto ideal de ~512px e < 4 MB: reduz a cópia
+  // enviada para no máximo 1024 px (a original guardada não muda).
+  async function downscalePhoto(blob: Blob): Promise<Blob> {
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("Não foi possível ler a foto.")); i.src = url; });
+      const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+      if (scale >= 1 && blob.type === "image/jpeg" && blob.size < 4 * 1024 * 1024) return blob;
+      const cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(img.width * scale)); cv.height = Math.max(1, Math.round(img.height * scale));
+      cv.getContext("2d")?.drawImage(img, 0, 0, cv.width, cv.height);
+      return await new Promise<Blob>((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error("Falha ao preparar a foto.")), "image/jpeg", 0.85));
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function simulate() {
+    if (!org || !pid || !amb || !ambUrl || simulating) return;
+    setSimulating(true); setSimResult(null);
+    try {
+      const photo = await downscalePhoto(await (await fetch(ambUrl)).blob());
+      const fd = new FormData();
+      fd.set("photo", new File([photo], "ambiente.jpg", { type: "image/jpeg" }));
+      fd.set("prompt", buildSimPrompt());
+      fd.set("org_id", org); fd.set("project_id", pid); fd.set("strength", String(strength));
+      const r = await fetch("/api/ai/render", { method: "POST", headers: { Authorization: `Bearer ${await bearer()}` }, body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!j.url) { toast(j.error ?? "Falha na simulação.", "err"); return; }
+      // Liga o trabalho de IA à foto de entrada, para o histórico mostrar
+      // de qual foto saiu cada simulação (ai_jobs.input_path já existe).
+      if (j.job_id) await db().from("ai_jobs").update({ input_path: amb.photo }).eq("id", j.job_id);
+      setSimResult({ url: j.url, jobId: j.job_id ?? "" });
+      await db().from("timeline_events").insert({ org_id: org, project_id: pid, kind: "simulacao", title: `Simulação da peça na foto do ambiente (${amb.ambiente})` });
+      toast("Simulação pronta. Ilustração comercial — não é projeto executivo.", "ok");
+      loadPanel();
+    } catch (e) { toast("Falha na simulação: " + String(e), "err"); }
+    finally { setSimulating(false); }
+  }
+
   if (!ready) return <div className="w">Carregando…</div>;
   if (!pid) return <div className="w"><p>Abra o projetista a partir de um projeto no <Link href="/app">funil</Link>.</p></div>;
 
@@ -193,6 +314,63 @@ export default function Projetista() {
     <div className="ph"><div><h1>Projetista 3D</h1><p>{title}</p></div>
       <Link className="btn s" href={`/app/projetos/${pid}`}>Ver projeto →</Link></div>
     <iframe ref={fr} src="/projetista.html" title="Projetista 3D" style={{ width: "100%", height: h, border: 0, display: "block", background: "transparent" }} />
+
+    <div className="card" style={{ marginTop: 18 }}>
+      <div className="lbl">Foto do ambiente</div>
+      <p className="m">Envie a foto do cômodo do cliente e simule a peça nela com IA, antes de fechar o orçamento — o cliente vê o móvel no ambiente dele. A foto fica salva no projeto; a simulação é uma ilustração comercial, não é projeto executivo.</p>
+      {!amb ? (
+        <div className="f">
+          <label>Ambiente da foto
+            <select value={newAmbiente} onChange={e => setNewAmbiente(e.target.value)}>{AMBIENTES.map(a => <option key={a} value={a}>{a}</option>)}</select>
+          </label>
+          <label>Foto do cômodo
+            <input type="file" accept="image/*" disabled={uploading} onChange={e => { const f = e.target.files?.[0]; if (f) uploadPhoto(f); e.target.value = ""; }} />
+          </label>
+        </div>
+      ) : (<>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 16 }}>
+          <div>
+            <div style={{ position: "relative", cursor: "crosshair" }} onClick={onPhotoClick} title="Clique na parede onde a peça vai ficar">
+              {ambUrl ? <img src={ambUrl} alt={`Foto do ambiente (${amb.ambiente})`} style={{ width: "100%", height: "auto", borderRadius: 10, display: "block" }} /> : <p className="m">Carregando foto…</p>}
+              {amb.marker && <span style={{ position: "absolute", left: `${amb.marker.x}%`, top: `${amb.marker.y}%`, transform: "translate(-50%,-50%)", width: 22, height: 22, borderRadius: "50%", background: "var(--acc)", border: "2px solid #fff", boxShadow: "0 1px 6px rgba(0,0,0,.4)", pointerEvents: "none" }} />}
+            </div>
+            <p className="m">Clique na foto para marcar onde a peça vai ficar{amb.marker ? ` — marcado em ${amb.marker.x}% da esquerda e ${amb.marker.y}% do topo.` : "."}</p>
+          </div>
+          <div>
+            <div className="f">
+              <label>Ambiente
+                <select value={amb.ambiente} onChange={e => { const next = { ...amb, ambiente: e.target.value }; setAmb(next); ambRef.current = next; saveAmbiente(next); }}>{AMBIENTES.map(a => <option key={a} value={a}>{a}</option>)}</select>
+              </label>
+              <label>Onde fica a peça (parede/área)
+                <input value={amb.area} placeholder="ex.: parede da pia, lado esquerdo" onChange={e => { const next = { ...amb, area: e.target.value }; setAmb(next); ambRef.current = next; }} onBlur={() => saveAmbiente(ambRef.current)} />
+              </label>
+              <label>Fidelidade da IA
+                <select value={strength} onChange={e => setStrength(+e.target.value)}>
+                  <option value={0.45}>IA fiel à foto</option>
+                  <option value={0.6}>IA equilibrada</option>
+                  <option value={0.75}>IA mais criativa</option>
+                </select>
+              </label>
+            </div>
+            <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+              <button className="btn" onClick={simulate} disabled={simulating || !ambUrl}>{simulating ? "Simulando…" : "Simular peça nesta foto"}</button>
+              <label className="btn s" style={{ cursor: "pointer" }}>{uploading ? "Enviando…" : "Trocar foto"}<input type="file" accept="image/*" style={{ display: "none" }} disabled={uploading} onChange={e => { const f = e.target.files?.[0]; if (f) uploadPhoto(f); e.target.value = ""; }} /></label>
+              <button className="btn s" onClick={removePhoto}>Remover foto</button>
+            </div>
+            {parts.filter(p => (p.raw?.ambiente ?? "Cozinha") === amb.ambiente).length === 0 && <p className="m" style={{ marginTop: 10 }}>Ainda não há peças enviadas para {amb.ambiente} — a simulação usa os acabamentos da empresa. Monte os módulos no 3D e envie as peças para simular o projeto exato.</p>}
+          </div>
+        </div>
+        {simResult && <div style={{ marginTop: 16 }}>
+          <div className="lbl">Simulação pronta</div>
+          <img src={simResult.url} alt="Simulação da peça na foto do ambiente" style={{ width: "100%", height: "auto", borderRadius: 10 }} />
+          <p className="m" style={{ marginTop: 8 }}>Ilustração comercial gerada por IA. Não é projeto executivo. <a className="lnk" href={simResult.url} target="_blank" rel="noreferrer">Abrir em tamanho cheio</a></p>
+        </div>}
+        {sims.length > 0 && <div style={{ marginTop: 16 }}>
+          <div className="lbl">Simulações anteriores</div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{sims.map(s => <a key={s.id} href={s.url} target="_blank" rel="noreferrer" title={new Date(s.created_at).toLocaleString("pt-BR")}><img src={s.url} alt={`Simulação de ${new Date(s.created_at).toLocaleDateString("pt-BR")}`} width={96} height={96} style={{ objectFit: "cover", borderRadius: 8 }} /></a>)}</div>
+        </div>}
+      </>)}
+    </div>
 
     <div className="card" style={{ marginTop: 18 }}>
       <div className="lbl">Peças e custos do projeto</div>
