@@ -85,7 +85,7 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
     </div>}
 
     {tab === "orcamento" && <div className="card">
-      <p><a href={`/app/projetista?project=${p.id}`}>Abrir no projetista 3D</a></p>
+      <p><a href={`/app/projetista?project=${p.id}`}>Calculadora de custos e importação do projeto</a></p>
       <h3>Orçamento por metro linear</h3><div className="sc"><table><tbody>
         <tr><th>Ambiente</th><th>Metros lineares</th><th>Acabamento</th><th>Ferragem premium</th><th>LED</th><th>Gavetas</th><th>Preço</th></tr>
         {rooms.map((r, i) => <tr key={i}>

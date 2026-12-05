@@ -38,6 +38,13 @@ const AMBIENTES = ["Cozinha", "Quarto", "Banheiro", "Sala", "Escritório", "Áre
 const AMBIENTE_EN: Record<string, string> = { Cozinha: "kitchen", Quarto: "bedroom", Banheiro: "bathroom", Sala: "living room", "Escritório": "home office", "Área gourmet": "gourmet area", Lavanderia: "laundry room", Closet: "walk-in closet" };
 type Sim = { id: string; output_path: string | null; created_at: string; url: string };
 
+// Projetista 3D em pausa (dez/2026): o desenho 3D, a foto do ambiente e a
+// simulação por IA saíram da tela — o nicho já usa Promob/SketchUp e a
+// prioridade é consolidar a gestão. Ficam: importar o projeto feito em outra
+// ferramenta e a calculadora de custos. O código do 3D não foi apagado
+// (public/projetista.html e o iframe voltam ligando esta flag).
+const PROJETISTA_PAUSADO = true;
+
 // R$/m² do material da peça ("Branco TX 15 mm", "Fundo 6 mm", ...).
 function priceM2(material: string | null, s: Settings): number {
   if (!material) return s.acab[0]?.m2 ?? 0;
@@ -75,6 +82,10 @@ export default function Projetista() {
   const [simResult, setSimResult] = useState<{ url: string; jobId: string } | null>(null);
   const [simulating, setSimulating] = useState(false);
   const [strength, setStrength] = useState(0.6);
+  // Importação de projeto (Projetista em pausa): arquivo vindo de Promob,
+  // SketchUp ou outra ferramenta, guardado no bucket e ligado ao projeto.
+  const [imports, setImports] = useState<any[]>([]);
+  const [importing, setImporting] = useState(false);
   useEffect(() => { ambRef.current = amb; }, [amb]);
 
   useEffect(() => { setPid(new URLSearchParams(location.search).get("project") ?? ""); }, []);
@@ -154,7 +165,26 @@ export default function Projetista() {
     setSims(jobs.map(j => ({ ...j, url: j.output_path ? (byPath.get(j.output_path) ?? "") : "" })).filter(s => s.url));
     setPanelReady(true);
   }
-  useEffect(() => { loadPanel(); }, [org, pid]);
+  useEffect(() => { loadPanel(); if (org && pid) db().from("imports").select("id,source,filename,rows,created_at").eq("project_id", pid).order("created_at", { ascending: false }).then(r => setImports(r.data ?? [])); }, [org, pid]);
+
+  // Importar o projeto feito em outra ferramenta (Promob, SketchUp…): o
+  // arquivo fica guardado no bucket e registrado no projeto. A leitura do
+  // arquivo (lista de peças, medidas) é a próxima etapa — por enquanto o
+  // projeto importado aparece aqui e alimenta a calculadora quando as peças
+  // entram pela importação de lista de peças do projeto.
+  async function uploadImport(file: File) {
+    if (!org || !pid || importing) return;
+    setImporting(true);
+    const path = `${org}/imports/${pid}/${Date.now()}-${file.name.replace(/[^\w.]/g, "_")}`;
+    const up = await db().storage.from("project-files").upload(path, file);
+    if (up.error) { setImporting(false); toast(up.error.message, "err"); return; }
+    const r = await db().from("imports").insert({ org_id: org, project_id: pid, source: file.name, filename: file.name, unit: null, rows: 0, warnings: [] }).select("id,source,filename,rows,created_at").single();
+    setImporting(false);
+    if (r.error) { toast(r.error.message, "err"); return; }
+    setImports([r.data, ...imports]);
+    await db().from("timeline_events").insert({ org_id: org, project_id: pid, kind: "importacao", title: `Projeto importado: ${file.name}` });
+    toast("Arquivo importado e ligado ao projeto.");
+  }
 
   useEffect(() => {
     if (!org) return; // sem pid = projetista avulso: o 3D abre mesmo assim
@@ -370,9 +400,24 @@ export default function Projetista() {
   const partCost = (p: PartRow) => (p.length_mm * p.width_mm / 1e6) * (p.qty || 0) * priceM2(p.material, settings);
 
   return <div className="w">{pid ? <Link href="/app" className="back">← Voltar ao funil</Link> : <Link href="/app/projetos" className="back">← Projetos</Link>}
-    <div className="ph"><div><h1>Projetista 3D</h1><p>{pid ? title : "Projeto avulso — desenhe à vontade, sem cliente e sem projeto"}</p></div>
+    <div className="ph"><div><h1>{PROJETISTA_PAUSADO ? "Custos do projeto" : "Projetista 3D"}</h1><p>{PROJETISTA_PAUSADO ? "Importe o projeto feito em outra ferramenta e calcule os custos — o desenho 3D está em pausa." : pid ? title : "Projeto avulso — desenhe à vontade, sem cliente e sem projeto"}</p></div>
       {pid && <Link className="btn s" href={`/app/projetos/${pid}`}>Ver projeto →</Link>}</div>
-    {!pid && <div className="card" style={{ borderLeft: "3px solid var(--acc)" }}>
+    {PROJETISTA_PAUSADO && <div className="card" style={{ borderLeft: "3px solid var(--acc)" }}>
+      <div className="lbl">Projetista 3D em pausa</div>
+      <p className="m">O desenho 3D está desativado por enquanto — quem projeta no nicho já usa Promob, SketchUp e outras ferramentas. Aqui ficam a importação do projeto e a calculadora de custos, que é o que alimenta o orçamento.</p>
+    </div>}
+    {PROJETISTA_PAUSADO && pid && <div className="card">
+      <div className="lbl">Importar projeto</div>
+      <p className="m">Suba o arquivo do projeto feito em Promob, SketchUp ou outra ferramenta (o arquivo fica guardado e ligado a este projeto).</p>
+      <label className="btn s" style={{ cursor: "pointer" }}>{importing ? "Enviando…" : "Enviar arquivo do projeto"}<input type="file" style={{ display: "none" }} disabled={importing} onChange={e => { const f = e.target.files?.[0]; if (f) uploadImport(f); e.target.value = ""; }} /></label>
+      {imports.length > 0 && <div style={{ marginTop: 12 }}>{imports.map((x: any) => <p key={x.id} className="m" style={{ margin: "4px 0" }}><b>{x.filename}</b> · {new Date(x.created_at).toLocaleDateString("pt-BR")}</p>)}</div>}
+    </div>}
+    {PROJETISTA_PAUSADO && !pid && <div className="card">
+      <div className="lbl">Escolha o projeto</div>
+      <p className="m">A calculadora e a importação são por projeto — escolha um para continuar.</p>
+      <label>Projeto<select value={linkPid} onChange={e => { setLinkPid(e.target.value); if (e.target.value) router.push(`/app/projetista?project=${e.target.value}`); }}><option value="">Selecione o projeto…</option>{allProjects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
+    </div>}
+    {!pid && !PROJETISTA_PAUSADO && <div className="card" style={{ borderLeft: "3px solid var(--acc)" }}>
       <div className="lbl">Projetista avulso</div>
       <p className="m">Você está desenhando sem projeto. Clique em <b>Salvar</b> no 3D para guardar o desenho neste aparelho e depois vincule a um projeto — ou crie um projeto novo a partir dele (com cliente ou sem cliente, ex.: peças de pronta entrega). Peças, custos, foto do ambiente e proposta só entram depois de vincular.</p>
       <div className="f">
@@ -392,9 +437,9 @@ export default function Projetista() {
         <Link className="btn s" href="/app/projetos/novo">Novo projeto no funil</Link>
       </div>
     </div>}
-    <iframe ref={fr} src="/projetista.html" title="Projetista 3D" style={{ width: "100%", height: h, border: 0, display: "block", background: "transparent" }} />
+    <iframe ref={fr} src="/projetista.html" title="Projetista 3D" style={{ width: "100%", height: h, border: 0, display: PROJETISTA_PAUSADO ? "none" : "block", background: "transparent" }} />
 
-    {pid && <div className="card" style={{ marginTop: 18 }}>
+    {pid && !PROJETISTA_PAUSADO && <div className="card" style={{ marginTop: 18 }}>
       <div className="lbl">Foto do ambiente</div>
       <p className="m">Envie a foto do cômodo do cliente e simule a peça nela com IA, antes de fechar o orçamento — o cliente vê o móvel no ambiente dele. A foto fica salva no projeto; a simulação é uma ilustração comercial, não é projeto executivo.</p>
       {!amb ? (

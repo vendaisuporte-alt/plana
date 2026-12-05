@@ -3,12 +3,12 @@ import { useEffect, useMemo, useState } from "react";
 import { db } from "@/lib/browser";
 import { useGestaoOrg } from "@/lib/useGestaoOrg";
 import { Drawer, Skeleton, useToast } from "@/components/ui";
-import { Fluxo, hoje, num, soma, dataCaixa, dataBR, atrasado, diasEntre } from "@/lib/gestao";
+import { Fluxo, hoje, num, soma, dataCaixa, dataBR, atrasado, diasEntre, FORMAS } from "@/lib/gestao";
 
 export default function Financeiro() {
   const toast = useToast();
   const { org } = useGestaoOrg(); const [l, setL] = useState<Fluxo[] | null>(null);
-  const [f, setF] = useState({ descricao: "", kind: "entrada" as "entrada" | "saida", valor: "", vencimento: hoje(), project_id: "" });
+  const [f, setF] = useState({ descricao: "", kind: "entrada" as "entrada" | "saida", valor: "", vencimento: hoje(), project_id: "", forma: "" });
   const [open, setOpen] = useState(false); const [tab, setTab] = useState<"todos" | "atrasados" | "a_receber" | "a_pagar">("todos"); const [prj, setPrj] = useState<any[]>([]);
   const load = () => db().from("v_fluxo").select("*").eq("org_id", org!).order("data", { ascending: false }).then(r => setL((r.data ?? []) as Fluxo[]));
   useEffect(() => { if (!org) return; load(); db().from("projects").select("id,title").eq("org_id", org).order("created_at", { ascending: false }).then(r => setPrj(r.data ?? [])); }, [org]);
@@ -17,9 +17,9 @@ export default function Financeiro() {
   const saldo = tot("entrada", true) - tot("saida", true);
   const venc = useMemo(() => (l ?? []).filter(x => !x.pago_em && atrasado(x)).reduce((s, x) => s + num(x.valor), 0), [l]);
   async function save() {
-    const r = await db().from("fin_entries").insert({ org_id: org, descricao: f.descricao, kind: f.kind, valor: num(f.valor), vencimento: f.vencimento || null, project_id: f.project_id || null, pago_em: null });
+    const r = await db().from("fin_entries").insert({ org_id: org, descricao: f.descricao, kind: f.kind, valor: num(f.valor), vencimento: f.vencimento || null, project_id: f.project_id || null, pago_em: null, forma: f.forma || null });
     if (r.error) return toast(r.error.message, "err");
-    setF({ descricao: "", kind: "entrada", valor: "", vencimento: hoje(), project_id: "" }); setOpen(false); load(); toast("Lançamento salvo");
+    setF({ descricao: "", kind: "entrada", valor: "", vencimento: hoje(), project_id: "", forma: "" }); setOpen(false); load(); toast("Lançamento salvo");
   }
   const pago = async (x: Fluxo) => { if (x.origem !== "lancamento") return toast("Lançamentos de projetos são marcados como pagos na página do projeto.", "err");
     const r = await db().from("fin_entries").update({ pago_em: new Date().toISOString() }).eq("id", x.id); if (r.error) toast(r.error.message, "err"); else { load(); toast("Baixado como pago"); } };
@@ -39,7 +39,7 @@ export default function Financeiro() {
     {l && !lista.length && <p className="m">Nada por aqui.</p>}
     <div className="cards">{lista.map(x => <div key={x.origem + x.id} className="card">
       <b>{x.descricao}</b>
-      <span className="m">{x.kind === "entrada" ? "Entrada" : "Saída"} · {dataBR(dataCaixa(x))} · {x.origem === "lancamento" ? "Avulso" : x.origem === "recebimento" ? "Parcela de contrato" : "Compra"}</span>
+      <span className="m">{x.kind === "entrada" ? "Entrada" : "Saída"} · {dataBR(dataCaixa(x))}{x.forma ? ` · ${x.forma}` : ""} · {x.origem === "lancamento" ? "Avulso" : x.origem === "recebimento" ? "Parcela de contrato" : "Compra"}</span>
       <span style={{ color: x.kind === "entrada" ? "#33604a" : "#a83a2e", fontWeight: 600 }}>{x.kind === "entrada" ? "+" : "−"} R$ {num(x.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
       <span>{x.pago_em ? <span className="tag g">pago {dataBR(x.pago_em.slice(0, 10))}</span> : atrasado(x) ? <span className="tag r">{diasEntre(dataCaixa(x), hoje())} dias</span> : <span className="tag y">a vencer</span>}</span>
       {!x.pago_em && x.origem === "lancamento" && <button className="s" onClick={() => pago(x)}>Marcar pago</button>}
@@ -51,6 +51,7 @@ export default function Financeiro() {
       <label>Tipo<select value={f.kind} onChange={e => setF({ ...f, kind: e.target.value as "entrada" | "saida" })}><option value="entrada">Entrada</option><option value="saida">Saída</option></select></label>
       <label>Valor (R$)<input value={f.valor} onChange={e => setF({ ...f, valor: e.target.value })} inputMode="decimal" /></label>
       <label>Vencimento<input type="date" value={f.vencimento} onChange={e => setF({ ...f, vencimento: e.target.value })} /></label>
+      <label>Forma de pagamento<select value={f.forma} onChange={e => setF({ ...f, forma: e.target.value })}><option value="">—</option>{FORMAS.map(k => <option key={k} value={k}>{k}</option>)}</select></label>
       <label>Projeto (opcional)<select value={f.project_id} onChange={e => setF({ ...f, project_id: e.target.value })}><option value="">—</option>{prj.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
     </Drawer>
   </div>;
