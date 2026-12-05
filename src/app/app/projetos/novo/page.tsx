@@ -5,12 +5,12 @@ import { useRouter } from "next/navigation";
 import { db } from "@/lib/browser";
 import { STAGES } from "@/lib/pricing";
 import { useOrg } from "@/lib/useOrg";
+import { CANAIS, CANAIS_COM_LINK } from "@/lib/gestao";
 
-const ORIGENS = ["Indicação", "Instagram", "Google", "Showroom", "Arquiteto(a)", "Cliente antigo"];
 export default function NovoProjeto() {
   const { org } = useOrg(); const r = useRouter();
   const [novo, setNovo] = useState(true); const [cs, setCs] = useState<any[]>([]); const [cid, setCid] = useState("");
-  const [c, setC] = useState({ name: "", phone: "", email: "", source: "" });
+  const [c, setC] = useState({ name: "", phone: "", email: "", source: "", utm_source: "", utm_medium: "", utm_campaign: "", indicado_por: "" });
   const [p, setP] = useState({ title: "", stage: "lead", value: "", due: "" });
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
   useEffect(() => { if (org) db().from("contacts").select("id,name").eq("org_id", org).order("name").then(x => setCs(x.data ?? [])); }, [org]);
@@ -19,7 +19,7 @@ export default function NovoProjeto() {
     if (!org || !ok || busy) return; setBusy(true); setMsg("");
     let contact = cid;
     if (novo) {
-      const x = await db().from("contacts").insert({ org_id: org, name: c.name.trim(), phone: c.phone || null, email: c.email || null, source: c.source || null, kind: "lead" }).select("id").single();
+      const x = await db().from("contacts").insert({ org_id: org, name: c.name.trim(), phone: c.phone || null, email: c.email || null, source: c.source || null, utm_source: c.utm_source || null, utm_medium: c.utm_medium || null, utm_campaign: c.utm_campaign || null, indicado_por: c.source === "Indicação" ? (c.indicado_por || null) : null, kind: "lead" }).select("id").single();
       if (x.error) { setBusy(false); return setMsg(x.error.message); }
       contact = x.data.id;
     }
@@ -38,8 +38,12 @@ export default function NovoProjeto() {
           <label className="m">Nome*<input value={c.name} onChange={e => setC({ ...c, name: e.target.value })} placeholder="Ex.: Tainá Souza" /></label>
           <label className="m">WhatsApp<input value={c.phone} onChange={e => setC({ ...c, phone: e.target.value })} placeholder="(31) 99999-9999" inputMode="tel" /></label>
           <label className="m">E-mail<input value={c.email} onChange={e => setC({ ...c, email: e.target.value })} type="email" /></label>
-          <label className="m">Origem<input list="origens" value={c.source} onChange={e => setC({ ...c, source: e.target.value })} placeholder="Como chegou até você?" /></label>
-          <datalist id="origens">{ORIGENS.map(o => <option key={o} value={o} />)}</datalist></div>
+          <label className="m">Origem<select value={c.source} onChange={e => setC({ ...c, source: e.target.value })}><option value="">Como chegou até você?</option>{CANAIS.map(k => <option key={k} value={k}>{k}</option>)}</select></label>
+          {c.source === "Indicação" && <label className="m">Quem indicou?<input value={c.indicado_por} onChange={e => setC({ ...c, indicado_por: e.target.value })} placeholder="Nome de quem indicou" /></label>}
+          {CANAIS_COM_LINK.includes(c.source as any) && <>
+            <label className="m">UTM — origem do link<input value={c.utm_source} onChange={e => setC({ ...c, utm_source: e.target.value })} placeholder="Ex.: instagram" /></label>
+            <label className="m">UTM — campanha<input value={c.utm_campaign} onChange={e => setC({ ...c, utm_campaign: e.target.value })} placeholder="Ex.: cozinha-junho" /></label>
+          </>}</div>
           : <label className="m">Cliente<select value={cid} onChange={e => setCid(e.target.value)}><option value="">Selecione…</option>{cs.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
       </div>
       <div className="card"><div className="lbl">Projeto</div><div className="g">

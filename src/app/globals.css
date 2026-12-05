@@ -76,6 +76,11 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:500;padding:6px 0}
 .seg{display:inline-flex;background:var(--soft);border-radius:10px;padding:3px;gap:2px;margin-bottom:16px}
 .seg button{background:none;color:var(--mut);border:0;min-height:32px;padding:4px 14px;border-radius:8px}
 .seg button.on{background:var(--bg);color:var(--ink);box-shadow:var(--sh)}
+/* Filtros em linha (Compras, Financeiro, Clientes por canal): chips; sem
+   regra própria os botões caíam no estilo padrão de botão cheio. */
+.filtros{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.filtros button{background:var(--soft);color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:5px 12px;min-height:30px;font-size:12.5px}
+.filtros button.on{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
 .seg button:hover{opacity:1}
 .form{max-width:720px}
 .form .g{align-items:start}
@@ -88,9 +93,6 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:500;padding:6px 0}
 .err{color:var(--bad)}
 .back{display:inline-block;color:var(--mut);text-decoration:none;font-size:13px;margin-bottom:14px}.back:hover{color:var(--ink)}
 /* Fase UX: classes antes injetadas no layout da Gestão, agora no design system */
-.gtabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:18px}
-.gtabs a{padding:8px 14px;color:var(--mut);text-decoration:none;white-space:nowrap;border-bottom:3px solid transparent}
-.gtabs a.on{color:var(--acc);border-bottom-color:var(--acc);font-weight:600}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}.kpi b{display:block;font-size:20px}.kpi span{color:var(--mut);font-size:12px}
 .bar{height:10px;border-radius:5px;background:var(--acc);min-width:2px}.bar.s{background:var(--bad)}
 .frow{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:8px}.frow>label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mut);flex:1;min-width:130px}
@@ -106,6 +108,7 @@ tr.cl{cursor:pointer}tr.cl:hover{background:var(--soft)}td.n,th.n{text-align:rig
 .drawer-h{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:16px}
 .drawer-b label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:500;margin-bottom:12px}
 .drawer-b .drawer-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+.drawer-f{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
 .skel-wrap{display:grid;gap:10px;padding:8px 0}
 .skel{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--soft),var(--line),var(--soft));background-size:200% 100%;animation:shimmer 1.2s infinite}
 @keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}

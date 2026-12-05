@@ -16,6 +16,16 @@ export const dataBR = (d?: string | null) => (d ? d.slice(0, 10).split("-").reve
 export const diasEntre = (a: string, b: string) => Math.round((new Date(b.slice(0, 10) + "T12:00:00").getTime() - new Date(a.slice(0, 10) + "T12:00:00").getTime()) / 86400000);
 export const pct = (n: number) => `${(n * 100).toFixed(0)}%`;
 export const brl2 = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+// Alias canônico de formatação de moeda (mesmo formato de pricing.brl).
+// As páginas da Gestão importavam `brl` daqui e ele não existia — o valor
+// chegava como undefined e `brl(...)` quebrava a renderização (Compras e
+// ficha do fornecedor davam "client-side exception" ao abrir).
+export const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+
+// Canais de origem do cliente (captação). O campo no banco é contacts.source;
+// "Indicação" usa indicado_por e os canais com link usam UTM (0008_canais.sql).
+export const CANAIS = ["Indicação", "Instagram", "TikTok", "Facebook", "WhatsApp", "Google", "Landing page", "Showroom", "Arquiteto(a)", "Cliente antigo", "Outros"] as const;
+export const CANAIS_COM_LINK = ["Instagram", "TikTok", "Facebook", "Google", "Landing page"];
 export const soma = <T,>(a: T[], f: (x: T) => number) => a.reduce((s, x) => s + f(x), 0);
 
 // ---- fluxo (linha de v_fluxo) ----

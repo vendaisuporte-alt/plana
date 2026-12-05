@@ -24,8 +24,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   </ToastCtx.Provider>;
 }
 
-export function Drawer({ open, title, subtitle, onClose, children }: {
-  open: boolean; title: string; subtitle?: string; onClose: () => void; children: ReactNode;
+export function Drawer({ open, title, subtitle, onClose, children, footer }: {
+  open: boolean; title: string; subtitle?: string; onClose: () => void; children: ReactNode; footer?: ReactNode;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -39,6 +39,7 @@ export function Drawer({ open, title, subtitle, onClose, children }: {
       <div className="drawer-h"><div><h3 style={{ margin: 0 }}>{title}</h3>{subtitle && <p className="m" style={{ margin: "4px 0 0" }}>{subtitle}</p>}</div>
         <button className="s" onClick={onClose} aria-label="Fechar">×</button></div>
       <div className="drawer-b">{children}</div>
+      {footer && <div className="drawer-f">{footer}</div>}
     </div>
   </div>;
 }
