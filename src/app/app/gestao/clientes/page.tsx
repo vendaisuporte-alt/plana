@@ -46,8 +46,7 @@ export default function Clientes() {
     {l && !lista.length && <p className="m">{busca || canal ? "Nada encontrado com esses filtros." : "Nenhum cliente cadastrado."}</p>}
     <div className="cards">{lista.map(c => <Link key={c.id} href={`/app/gestao/clientes/${c.id}`} className="card">
       <b>{c.name}</b><span className="m">{[c.phone, c.email, c.source].filter(Boolean).join(" · ") || "Sem contato"}</span>
-      {c.source === "Indicação" && c.indicado_por && <span className="m">Indicado por {c.indicado_por}</span>}
-      <span className="m">Criado em {new Date(c.created_at).toLocaleDateString("pt-BR")}</span></Link>)}</div>
+      {c.source === "Indicação" && c.indicado_por && <span className="m">Indicado por {c.indicado_por}</span>}</Link>)}</div>
     <Drawer open={open} onClose={() => setOpen(false)} title="Novo cliente" subtitle="Preencha só o essencial — o resto completa depois, no projeto."
       footer={<><button className="s" onClick={() => setOpen(false)}>Cancelar</button><button onClick={save} disabled={!f.name.trim()}>Salvar</button></>}>
       <label>Nome<input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>

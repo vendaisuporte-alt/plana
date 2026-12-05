@@ -26,7 +26,7 @@ export default function Fornecedores() {
     {l && !lista.length && <p className="m">{busca ? `Nada encontrado para “${busca}”.` : "Nenhum fornecedor cadastrado."}</p>}
     <div className="cards">{lista.map(s => <Link key={s.id} href={`/app/gestao/fornecedores/${s.id}`} className="card">
       <b>{s.name}</b><span className="m">{[s.category, s.phone].filter(Boolean).join(" · ") || "Sem categoria"}</span>
-      <span className="m">{s.prazo_medio_dias ? `Prazo médio: ${s.prazo_medio_dias} dias` : "Prazo médio não informado"}</span></Link>)}</div>
+      {s.prazo_medio_dias ? <span className="m">Prazo médio: {s.prazo_medio_dias} dias</span> : null}</Link>)}</div>
     <Drawer open={open} onClose={() => setOpen(false)} title="Novo fornecedor" subtitle="Preencha só o essencial — o resto completa depois, no cadastro."
       footer={<><button className="s" onClick={() => setOpen(false)}>Cancelar</button><button onClick={save} disabled={!f.name.trim()}>Salvar</button></>}>
       <label>Razão social<input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>

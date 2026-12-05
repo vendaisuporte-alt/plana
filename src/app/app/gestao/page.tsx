@@ -27,7 +27,6 @@ export default function GestaoPainel() {
   if (!l) return <div><Skeleton lines={5} /></div>;
   return <div>
     <h1>Gestão</h1>
-    <p className="m">Painel da empresa — clientes, fornecedores, compras e financeiro em um só lugar.</p>
     {msg && <p className="err">{msg}</p>}
     <div className="stats">
       <div className="stat"><div className="l">Clientes</div><div className="v">{contatos}</div></div>
@@ -40,7 +39,6 @@ export default function GestaoPainel() {
       {!ps.length && <p className="m">Nenhum projeto ainda.</p>}
       {ps.map(x => <p key={x.id} style={{ margin: "8px 0" }}><b>{x.contacts?.name ?? "Sem cliente"} — {x.title}</b><br />
         <span className="m">{STAGES.find(s => s[0] === x.stage)?.[1] ?? x.stage}</span>{" "}<Link className="lnk" href={`/app/projetos/${x.id}`}>Abrir →</Link></p>)}
-      <p style={{ marginTop: 12 }}><Link className="lnk" href="/app">Ver o funil →</Link></p>
     </div>
     <div className="card"><h3>Próximos vencimentos</h3>
       {!l.filter(x => !x.pago_em && dataCaixa(x) >= h).slice(0, 6).length && <p className="m">Nada a vencer por aqui.</p>}

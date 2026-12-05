@@ -2,45 +2,88 @@
 import { useEffect, useState } from "react";
 import { db } from "@/lib/browser";
 import { brl } from "@/lib/pricing";
-import { contractText } from "@/lib/contract";
+import { contractText, renderContractTemplate } from "@/lib/contract";
+import { FORMAS } from "@/lib/gestao";
 import { useToast } from "./ui";
 type Ev = (k: string, t: string) => any;
 const hoje = () => new Date().toISOString().slice(0, 10);
 const addDias = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const n2 = (s: string) => parseFloat(s.replace(",", ".")) || 0;
+const dataBR = (d?: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "—");
 
+// Contrato e cronograma de pagamentos do projeto: quanto já entrou,
+// quanto é adiantamento (sinal), quanto falta e o que está vencido — tudo
+// dos pagamentos reais, com a forma de pagamento de cada parcela.
 export function Contrato({ org, p, ev }: { org: string; p: any; ev: Ev }) {
   const toast = useToast();
   const [q, setQ] = useState<any>(null); const [c, setC] = useState<any>(null); const [body, setBody] = useState(""); const [pay, setPay] = useState<any[]>([]);
+  const [formaCron, setFormaCron] = useState("Pix");
+  const [tpl, setTpl] = useState<any>(null); const [orgD, setOrgD] = useState<any>(null); const [cliD, setCliD] = useState<any>(null);
   const load = async () => {
     const a = (await db().from("quotes").select("id,total,data").eq("project_id", p.id).eq("status", "aprovada").order("version", { ascending: false }).limit(1)).data?.[0] ?? null; setQ(a);
     const b = (await db().from("contracts").select("*").eq("project_id", p.id).order("created_at", { ascending: false }).limit(1)).data?.[0] ?? null; setC(b); setBody(b?.body ?? "");
     setPay((await db().from("payments").select("*").eq("project_id", p.id).order("vencimento")).data ?? []);
+    setTpl((await db().from("contract_templates").select("id,name,body").eq("org_id", org).eq("active", true).order("created_at", { ascending: false }).limit(1)).data?.[0] ?? null);
+    setOrgD((await db().from("orgs").select("*").eq("id", org).single()).data ?? null);
+    if (p.contact_id) setCliD((await db().from("contacts").select("*").eq("id", p.contact_id).single()).data ?? null);
   };
   useEffect(() => { load(); }, [p.id]);
   async function gen() {
-    if (!q) return; const o = (await db().from("orgs").select("name").eq("id", org).single()).data;
-    const r = await db().from("contracts").insert({ org_id: org, project_id: p.id, quote_id: q.id, body: contractText({ org: o?.name ?? "", cliente: p.contacts?.name ?? "", title: p.title, rows: q.data.rows, total: Number(q.total), dias: q.data.params.dias }) });
-    if (r.error) return toast(r.error.message, "err"); await ev("contrato", "Contrato gerado"); load(); toast("Contrato gerado");
+    if (!q) return;
+    const rows = q.data.rows ?? [];
+    const total = Number(q.total), dias = q.data.params.dias;
+    let body: string;
+    if (tpl) {
+      // Modelo da empresa (Configurações): marcadores substituídos pelos dados
+      // do cliente e do projeto; sem o modelo, cai no texto padrão.
+      const itens = rows.map((r: any) => `- ${r.n} (${r.ml} m lineares): ${brl(r.price)}`).join("\n");
+      body = renderContractTemplate(tpl.body, {
+        empresa_nome: orgD?.name ?? "", empresa_razao_social: orgD?.razao_social ?? orgD?.name ?? "", empresa_cnpj: orgD?.cnpj ?? "",
+        empresa_endereco: orgD?.endereco ?? "", empresa_telefone: orgD?.telefone ?? "", empresa_email: orgD?.email ?? "",
+        cliente_nome: cliD?.name ?? p.contacts?.name ?? "", cliente_doc: cliD?.doc ?? "", cliente_endereco: cliD?.endereco ?? "",
+        cliente_cidade: cliD?.cidade ?? "", cliente_telefone: cliD?.phone ?? "", cliente_email: cliD?.email ?? "",
+        projeto_titulo: p.title, valor: brl(total), entrada: brl(total / 2), parcelas: brl(total / 8), prazo_dias: dias,
+        itens, data_hoje: new Date().toLocaleDateString("pt-BR"),
+      });
+    } else {
+      body = contractText({ org: orgD?.name ?? "", cliente: cliD?.name ?? p.contacts?.name ?? "", title: p.title, rows, total, dias });
+    }
+    const r = await db().from("contracts").insert({ org_id: org, project_id: p.id, quote_id: q.id, body });
+    if (r.error) return toast(r.error.message, "err"); await ev("contrato", "Contrato gerado"); load(); toast(tpl ? `Contrato gerado a partir do modelo “${tpl.name}”` : "Contrato gerado");
   }
   async function parcelas() {
     if (!q) return; const t = Number(q.total);
     const rows = [{ descricao: "Entrada (50%)", valor: t / 2, vencimento: hoje() }, ...[1, 2, 3, 4].map(i => ({ descricao: `Parcela ${i}/4`, valor: t / 8, vencimento: addDias(30 * i) }))]
-      .map(x => ({ ...x, org_id: org, project_id: p.id, contract_id: c?.id ?? null }));
+      .map(x => ({ ...x, org_id: org, project_id: p.id, contract_id: c?.id ?? null, forma: formaCron }));
     const r = await db().from("payments").insert(rows); if (r.error) return toast(r.error.message, "err"); await ev("financeiro", "Cronograma de pagamentos gerado"); load(); toast("Cronograma de pagamentos gerado");
   }
   async function pago(x: any) { await db().from("payments").update({ status: "pago", pago_em: new Date().toISOString() }).eq("id", x.id); await ev("pagamento", `Pago: ${x.descricao} (${brl(Number(x.valor))})`); load(); toast(`Pago: ${x.descricao} (${brl(Number(x.valor))})`); }
+  async function estornar(x: any) { await db().from("payments").update({ status: "pendente", pago_em: null }).eq("id", x.id); await ev("pagamento", `Estornado: ${x.descricao} (${brl(Number(x.valor))})`); load(); toast(`Estornado: ${x.descricao}`); }
+  async function setForma(x: any, forma: string) { const r = await db().from("payments").update({ forma: forma || null }).eq("id", x.id); if (r.error) toast(r.error.message, "err"); else load(); }
   const rec = pay.filter(x => x.status === "pago").reduce((s, x) => s + Number(x.valor), 0), tot = pay.reduce((s, x) => s + Number(x.valor), 0);
+  const entrada = pay.find(x => /^entrada/i.test(x.descricao ?? ""));
+  const entradaPaga = entrada && entrada.status === "pago" ? Number(entrada.valor) : 0;
+  const vencido = pay.filter(x => x.status !== "pago" && x.vencimento < hoje()).reduce((s, x) => s + Number(x.valor), 0);
   return <div>
     {!q ? <div className="locked"><b>Contrato disponível após a aprovação.</b><p className="m" style={{ margin: "6px 0 0" }}>Quando o cliente aprovar a proposta pelo link, o contrato e o cronograma de pagamentos aparecem aqui.</p></div> : <>
-      {!c ? <p><button onClick={gen}>Gerar contrato</button></p> : <>
+      {!c ? <p><button onClick={gen}>Gerar contrato</button>{tpl && <span className="m"> · modelo “{tpl.name}” (Configurações)</span>}</p> : <>
         <textarea rows={10} value={body} disabled={c.status === "assinado"} onChange={e => setBody(e.target.value)} />
-        <p className="m">Modelo inicial: revise com um advogado e preencha garantia e multa.</p>
+        <p className="m">{tpl ? `Modelo da empresa: “${tpl.name}”. ` : "Modelo inicial: "}revise com um advogado e preencha garantia e multa.</p>
         <p>{c.status !== "assinado" && <button className="s" onClick={async () => { const r = await db().from("contracts").update({ body }).eq("id", c.id); toast(r.error ? r.error.message : "Texto salvo", r.error ? "err" : "ok"); }}>Salvar texto</button>} <span className="m">{c.status === "assinado" ? `Assinado por ${c.signed_by}` : <>Link para assinatura: <a href={`/c/${c.share_token}`} target="_blank">{`/c/${c.share_token}`}</a></>}</span></p></>}
-      {!pay.length ? <p><button className="s" onClick={parcelas}>Gerar cronograma de pagamentos (entrada 50% + 4 parcelas)</button></p> : <>
-        <p className="m">Recebido {brl(rec)} de {brl(tot)}</p>
-        {pay.map(x => <p key={x.id} className="m">{x.descricao}: {brl(Number(x.valor))}, vence {new Date(x.vencimento + "T12:00").toLocaleDateString("pt-BR")}, <b>{x.status}</b>
-          {x.status === "pendente" && x.vencimento < hoje() && " (atrasado)"} {x.status === "pendente" && <button className="s" onClick={() => pago(x)}>Marcar pago</button>}</p>)}</>}</>}</div>;
+      {!pay.length ? <div className="f" style={{ alignItems: "end" }}>
+        <label>Forma de pagamento do cronograma<select value={formaCron} onChange={e => setFormaCron(e.target.value)}>{FORMAS.map(k => <option key={k} value={k}>{k}</option>)}</select></label>
+        <p><button className="s" onClick={parcelas}>Gerar cronograma de pagamentos (entrada 50% + 4 parcelas)</button></p>
+      </div> : <>
+        <div className="stats">
+          <div className="stat"><div className="l">Valor do projeto</div><div className="v">{brl(tot)}</div></div>
+          <div className="stat"><div className="l">Já entrou</div><div className="v">{brl(rec)}</div></div>
+          <div className="stat"><div className="l">Adiantamento (sinal)</div><div className="v">{entrada ? `${brl(entradaPaga)} de ${brl(Number(entrada.valor))}` : "—"}</div></div>
+          <div className="stat"><div className="l">Falta receber</div><div className="v">{brl(tot - rec)}</div></div>
+          {vencido > 0 && <div className="stat"><div className="l">Vencido</div><div className="v" style={{ color: "var(--bad)" }}>{brl(vencido)}</div></div>}
+        </div>
+        {pay.map(x => <p key={x.id} className="m">{x.descricao}: {brl(Number(x.valor))} · vence {dataBR(x.vencimento)}{x.pago_em ? ` · pago ${dataBR(x.pago_em)}` : ""} · <b>{x.status === "pago" ? "pago" : x.vencimento < hoje() ? "vencido" : "a receber"}</b>{" "}
+          <select value={x.forma ?? ""} onChange={e => setForma(x, e.target.value)} aria-label="Forma de pagamento" style={{ maxWidth: 130, display: "inline-block", verticalAlign: "middle" }}><option value="">forma…</option>{FORMAS.map(k => <option key={k} value={k}>{k}</option>)}</select>{" "}
+          {x.status === "pendente" ? <button className="s" onClick={() => pago(x)}>Marcar pago</button> : <button className="s" onClick={() => estornar(x)}>Estornar</button>}</p>)}</>}</>}</div>;
 }
 
 export function Compras({ org, p, ev }: { org: string; p: any; ev: Ev }) {
@@ -56,7 +99,11 @@ export function Compras({ org, p, ev }: { org: string; p: any; ev: Ev }) {
     await db().from("purchase_orders").insert(rows); await ev("compras", `Compras geradas do plano de corte: ${rows.length} itens`); load(); toast(`Compras geradas do plano de corte: ${rows.length} itens`);
   }
   async function add() {
-    if (!f.item) return; const r = await db().from("purchase_orders").insert({ org_id: org, project_id: p.id, item: f.item, fornecedor: f.fornecedor, qtd: n2(f.qtd) || 1, custo: n2(f.custo) || null, prazo: f.prazo || null });
+    if (!f.item) return;
+    // Fornecedor é obrigatório em toda compra — sem ele, o custo não tem
+    // origem e a memória de preços por fornecedor não funciona.
+    if (!f.fornecedor.trim()) return toast("Informe o fornecedor da compra.", "err");
+    const r = await db().from("purchase_orders").insert({ org_id: org, project_id: p.id, item: f.item, fornecedor: f.fornecedor, qtd: n2(f.qtd) || 1, custo: n2(f.custo) || null, prazo: f.prazo || null });
     if (r.error) return toast(r.error.message, "err"); setF({ item: "", fornecedor: "", qtd: "", custo: "", prazo: "" }); load(); toast("Compra adicionada");
   }
   const total = l.reduce((s, x) => s + Number(x.custo ?? 0), 0);

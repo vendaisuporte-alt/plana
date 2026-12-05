@@ -29,9 +29,12 @@ export const CANAIS_COM_LINK = ["Instagram", "TikTok", "Facebook", "Google", "La
 export const soma = <T,>(a: T[], f: (x: T) => number) => a.reduce((s, x) => s + f(x), 0);
 
 // ---- fluxo (linha de v_fluxo) ----
-export type Fluxo = { origem: "recebimento" | "lancamento" | "compra"; id: string; kind: "entrada" | "saida"; descricao: string; categoria: string; valor: number | string; vencimento: string; pago_em: string | null; project_id: string | null; contact_id: string | null; supplier_id: string | null };
+// `data` é a data de caixa unificada (migration 0010): pago_em quando pago,
+// vencimento quando a vencer. Antes a view não tinha essa coluna e o Painel
+// ordenava por ela — era o erro "column v_fluxo.data does not exist".
+export type Fluxo = { origem: "recebimento" | "lancamento" | "compra"; id: string; kind: "entrada" | "saida"; descricao: string; categoria: string; valor: number | string; vencimento: string; pago_em: string | null; data?: string | null; forma?: string | null; project_id: string | null; contact_id: string | null; supplier_id: string | null };
 export const pago = (f: { pago_em: string | null }) => !!f.pago_em;
-export const dataCaixa = (f: Fluxo) => (f.pago_em ? f.pago_em.slice(0, 10) : f.vencimento);
+export const dataCaixa = (f: Fluxo) => (f.data ? f.data.slice(0, 10) : f.pago_em ? f.pago_em.slice(0, 10) : f.vencimento);
 export const atrasado = (f: Fluxo) => !f.pago_em && f.vencimento < hoje();
 
 // ---- memória de preços e indicadores de fornecedor ----
