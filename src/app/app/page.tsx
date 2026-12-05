@@ -5,8 +5,10 @@ import { db } from "@/lib/browser";
 import { STAGES, brl } from "@/lib/pricing";
 import { moveStage } from "@/lib/stage";
 import { useOrg } from "@/lib/useOrg";
+import { Skeleton, useToast } from "@/components/ui";
 
 export default function Funil() {
+  const toast = useToast();
   const { org } = useOrg(); const [ps, setPs] = useState<any[] | null>(null); const [err, setErr] = useState("");
   const load = useCallback(async () => {
     if (!org) return;
@@ -14,7 +16,7 @@ export default function Funil() {
     setErr(error?.message ?? ""); setPs(data ?? []);
   }, [org]);
   useEffect(() => { load(); }, [load]);
-  async function move(p: any, stage: string) { const e = await moveStage(org!, p, stage); if (e) alert(e); load(); }
+  async function move(p: any, stage: string) { const e = await moveStage(org!, p, stage); if (e) toast(e, "err"); else toast("Etapa atualizada"); load(); }
 
   const list = ps ?? [], at = (...k: string[]) => list.filter(p => k.includes(p.stage));
   const aberto = at("lead", "visita", "orcamento").reduce((s, p) => s + Number(p.value ?? 0), 0);
@@ -28,6 +30,7 @@ export default function Funil() {
       <div className="stat"><div className="l">Aprovados</div><div className="v">{at("aprovado").length}</div></div>
       <div className="stat"><div className="l">Em produção</div><div className="v">{at("producao").length}</div></div>
     </div>
+    {!ps && <Skeleton lines={4} />}
     {ps && !ps.length && !err && <div className="card" style={{ textAlign: "center", padding: 40 }}><h3>Nenhum projeto ainda</h3><p className="m">Cadastre o primeiro cliente para começar o funil.</p>
       <Link href="/app/projetos/novo" className="btn">Criar primeiro projeto</Link></div>}
     <div className="board">{STAGES.map(([k, l]) => { const col = at(k); return <div className="col" key={k}>
