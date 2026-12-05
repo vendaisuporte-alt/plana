@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { db } from "@/lib/browser";
-import { BRAND } from "@/lib/brand";
 import { DEFAULT_TABLE } from "@/lib/pricing";
+import { BrandLockup, BrandMark, BrandSidebar } from "@/components/Brand";
 import { OrgCtx } from "@/lib/useOrg";
 import { ToastProvider, useToast } from "@/components/ui";
 
@@ -116,7 +116,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     <p className="err">{err}</p>
     {/permission denied/i.test(err) && <p className="m">O banco ainda não liberou as tabelas para o app. No Supabase, abra o SQL Editor e rode o arquivo <b>supabase/migrations/0006_grants.sql</b>, depois recarregue.</p>}
     <button onClick={() => { setReady(false); load(); }}>Tentar de novo</button> <button className="s" onClick={out}>Sair</button></div></div>;
-  if (!st.org) return <div className="center"><div className="card"><div className="brand">{BRAND}</div>
+  if (!st.org) return <div className="center"><div className="card"><BrandLockup />
     <h2>Crie sua empresa</h2><p className="m">Esse é o nome que aparece nas propostas e contratos.</p>
     <p><input placeholder="Nome da marcenaria" value={name} onChange={e => setName(e.target.value)} onKeyDown={e => e.key === "Enter" && createOrg()} /></p>
     <button disabled={busy || name.trim().length < 2} onClick={createOrg}>{busy ? "Criando…" : "Criar empresa"}</button>
@@ -127,7 +127,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     <ToastProvider>
       <div className="shell">
         <aside className="side">
-          <div className="brand">{BRAND}</div>
+          <BrandSidebar />
           <nav className="nav" aria-label="Menu principal">{LINKS.map(g => <div key={g.sec}><div className="sec">{g.sec}</div>
             {g.items.map(i => <Link key={i.href} href={i.href} className={on(i.href, i.exact) ? "on" : ""}><Ic k={i.ic} />{i.label}</Link>)}</div>)}</nav>
           <div className="who"><div className="av">{(st.orgName ?? email)[0]?.toUpperCase()}</div>
@@ -135,7 +135,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             <button className="s" onClick={out} title="Sair" aria-label="Sair"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /></svg></button></div>
         </aside>
         <div className="main">
-          <div className="topbar"><span className="crumb">Plana</span><SearchBox org={st.org} /></div>
+          <div className="topbar"><span className="crumb"><BrandMark size={22} /></span><SearchBox org={st.org} /></div>
           {children}
         </div>
       </div>
