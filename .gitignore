@@ -2,3 +2,7 @@ node_modules
 .next
 .env*
 !.env.example
+# Logos Plan.ia: os PNG/ICO são gerados pelo postinstall a partir dos .b64
+# versionados em public/brand (ver public/brand/README.md).
+public/brand/*.png
+public/brand/*.ico
