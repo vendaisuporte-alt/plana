@@ -80,9 +80,9 @@ a.btn:hover{background:var(--soft)}
 <div id="cv" aria-label="Visualização 3D, arraste para girar, role para aproximar"></div>
 <div class="kpi" id="kpi"></div>
 <div class="card" id="rcard"><div class="lbl">Render</div>
-<div class="rbar"><button class="p" id="rbtn" onclick="realRender()">Render realista</button><select id="rq" aria-label="Qualidade do render"><option value="1280,24">Rápido (1280 px)</option><option value="1920,64" selected>Padrão (1920 px)</option><option value="2560,128">Ultra (2560 px)</option></select>
+<div class="rbar"><button class="p" id="rbtn" onclick="realRender()">Render realista</button><select id="rq" aria-label="Qualidade do render"><option value="1280,24">Rápido (1280 px)</option><option value="1920,64" selected>Padrão (1920 px)</option><option value="2560,128">Ultra (2560 px)</option></select><select id="rex" aria-label="Exposição do render"><option value="0.65">Mais escuro</option><option value="0.82" selected>Exposição normal</option><option value="1">Mais claro</option></select>
 <span class="sep"></span><button onclick="send('render')">Render com IA</button><select id="str" aria-label="Fidelidade da IA"><option value="0.45">IA fiel ao 3D</option><option value="0.6" selected>IA equilibrada</option><option value="0.75">IA mais foto</option></select><button onclick="snap()">Capturar imagem 3D</button></div>
-<p class="m" style="margin:10px 0 0">O render realista é feito aqui mesmo, sem IA: texturas, sombras suaves, reflexos e iluminação calculados no seu aparelho, usando o ângulo que você deixou no 3D. A IA é opcional e só inventa detalhes em cima do 3D.</p>
+<p class="m" style="margin:10px 0 0">O render realista é feito aqui mesmo, sem IA: texturas, sombras suaves, reflexos e iluminação calculados no seu aparelho, usando o ângulo que você deixou no 3D. Ajuste a exposição e baixe em JPG ou PNG. A IA é opcional e só inventa detalhes em cima do 3D — se ela estiver fora do ar, o render realista continua funcionando.</p>
 <div id="rprog"></div><div id="rd"></div></div>
 <div class="tabs"><button id="t-pecas" onclick="tb('pecas')">Peças e ferragens</button><button id="t-corte" onclick="tb('corte')">Plano de corte</button><button id="t-preco" onclick="tb('preco')">Preço</button></div>
 <div class="card" id="snap" style="display:none"></div>
@@ -342,7 +342,7 @@ async function realRender(){
   try{
     r2=new THREE.WebGLRenderer({antialias:false,alpha:false});const gl=r2.getContext(),mx=Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),gl.getParameter(gl.MAX_TEXTURE_SIZE));
     if(W>mx){H=Math.round(H*mx/W);W=mx}
-    r2.setPixelRatio(1);r2.setSize(W,H,false);r2.outputEncoding=THREE.sRGBEncoding;r2.toneMapping=THREE.ACESFilmicToneMapping;r2.toneMappingExposure=.82;r2.shadowMap.enabled=true;r2.shadowMap.type=THREE.PCFSoftShadowMap;
+    r2.setPixelRatio(1);r2.setSize(W,H,false);r2.outputEncoding=THREE.sRGBEncoding;r2.toneMapping=THREE.ACESFilmicToneMapping;r2.toneMappingExposure=parseFloat($("rex").value)||.82;r2.shadowMap.enabled=true;r2.shadowMap.type=THREE.PCFSoftShadowMap;
     rs=new THREE.Scene();rs.background=new THREE.Color(0xb9bec3);rs.environment=envTex(r2);
     const F=buildFurniture(false),R=buildRoom(F.TW);rs.add(F.grp,R);
     const sun=new THREE.DirectionalLight(0xfff0dc,1.55),sky=new THREE.DirectionalLight(0xdce8ff,.95);
@@ -365,8 +365,8 @@ async function realRender(){
     }
     if(done<2){pr.textContent="Render cancelado.";$("#rd").innerHTML="";return}
     pr.textContent="Finalizando imagem…";await new Promise(r=>setTimeout(r,20));
-    const out=compose(acc,done,W,H,1,true);rBlob=await new Promise(r=>out.toBlob(r,"image/jpeg",.93));const url=URL.createObjectURL(rBlob),emb=parent!==window;
-    $("#rd").innerHTML=`<img alt="Render realista" src="${url}"><div class="acts"><a class="btn" download="plana-render.jpg" href="${url}">Baixar JPG</a>${emb?'<button class="p" onclick="saveRender()">Salvar no projeto</button>':""}<span class="m">${W} x ${H} px, ${done} passadas, ${((Date.now()-t0)/1e3).toFixed(0)} s. Ilustração comercial, não é projeto executivo.</span></div>`;
+    const out=compose(acc,done,W,H,1,true);rBlob=await new Promise(r=>out.toBlob(r,"image/jpeg",.93));const url=URL.createObjectURL(rBlob),pngUrl=URL.createObjectURL(await new Promise(r=>out.toBlob(r,"image/png"))),emb=parent!==window;
+    $("#rd").innerHTML=`<img alt="Render realista" src="${url}"><div class="acts"><a class="btn" download="plana-render.jpg" href="${url}">Baixar JPG</a><a class="btn" download="plana-render.png" href="${pngUrl}">Baixar PNG</a>${emb?'<button class="p" onclick="saveRender()">Salvar no projeto</button>':""}<span class="m">${W} x ${H} px, ${done} passadas, ${((Date.now()-t0)/1e3).toFixed(0)} s. Ilustração comercial, não é projeto executivo.</span></div>`;
     pr.textContent=THREE.Reflector?"":"Reflexo do piso indisponível (não foi possível carregar o complemento de reflexo).";
   }catch(e){pr.textContent="Não foi possível gerar o render neste aparelho: "+(e&&e.message||e)+". Tente a qualidade Rápido."}
   finally{
