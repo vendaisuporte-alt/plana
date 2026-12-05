@@ -5,6 +5,7 @@ import { useGestaoOrg } from "@/lib/useGestaoOrg";
 import { Drawer, Skeleton, useToast } from "@/components/ui";
 import { brl } from "@/lib/pricing";
 import { num, memoriaItem, type Compra } from "@/lib/gestao";
+import NfImport from "@/components/NfImport";
 
 // Cadastro de materiais — a base do cálculo real. Cada material tem preço
 // por fornecedor; o preço médio é a média dos preços cadastrados (à mão ou
@@ -21,6 +22,7 @@ export default function Materiais() {
   const [f, setF] = useState(empty); const [open, setOpen] = useState(false);
   const [pf, setPf] = useState({ material_id: "", supplier_id: "", price: "", unit: "chapa" });
   const [busca, setBusca] = useState("");
+  const [nf, setNf] = useState(false);
 
   const load = async () => {
     const m = await db().from("materials").select("*").eq("org_id", org!).order("name");
@@ -55,26 +57,28 @@ export default function Materiais() {
 
   if (!l) return <Skeleton />;
   return <div>
-    <div className="g" style={{ gridTemplateColumns: "1fr auto" }}>
+    <div className="g" style={{ gridTemplateColumns: "1fr auto auto" }}>
       <input placeholder="Buscar material…" value={busca} onChange={e => setBusca(e.target.value)} />
+      <button className="s" onClick={() => setNf(v => !v)}>{nf ? "Fechar leitura de NF" : "Ler nota fiscal"}</button>
       <button onClick={() => setOpen(true)}>+ Novo material</button>
     </div>
+    {nf && org && <NfImport org={org} onDone={load} />}
     <p className="m">O preço médio vem dos preços cadastrados por fornecedor. Sem preço, a importação sinaliza o material como “sem preço” — nada é inventado.</p>
-    <div className="sc"><table><tbody>
-      <tr><th>Material</th><th>Tipo</th><th>Preço médio</th><th>Menor preço</th><th>Última compra</th></tr>
+    {/* Lista vertical (um material por linha, largura total): a tabela
+       antiga rolava na horizontal no celular (.sc com min-width 640px). */}
+    <div className="cards">
       {lista.map(m => {
         const md = media(m.id), mn = menor(m.id);
         const mem = memoriaItem(compras, nomes, m.name);
-        return <tr key={m.id}>
-          <td><b>{m.name}</b>{m.thickness_mm ? <span className="m"> · {m.thickness_mm}mm</span> : null}</td>
-          <td>{TIPOS[m.type as keyof typeof TIPOS] ?? m.type}</td>
-          <td>{md !== null ? brl(md) : <span className="m">sem preço</span>}</td>
-          <td>{mn ? `${brl(Number(mn.price))} · ${mn.suppliers?.name ?? "sem fornecedor"}` : "—"}</td>
-          <td>{mem ? `${brl(mem.ultimo.preco)} · ${mem.ultimo.fornecedor}` : "—"}</td>
-        </tr>;
+        return <div key={m.id} className="card">
+          <b>{m.name}{m.thickness_mm ? <span className="m"> · {m.thickness_mm}mm</span> : null}</b>
+          <span className="m">{TIPOS[m.type as keyof typeof TIPOS] ?? m.type}{m.origin === "nf" ? " · criado a partir de NF — revisar" : ""}</span>
+          <span>Preço médio: {md !== null ? brl(md) : <span className="m">sem preço</span>}</span>
+          <span className="m">Menor preço: {mn ? `${brl(Number(mn.price))} · ${mn.suppliers?.name ?? "sem fornecedor"}` : "—"}{mem ? ` · Última compra: ${brl(mem.ultimo.preco)} · ${mem.ultimo.fornecedor}` : ""}</span>
+        </div>;
       })}
-      {!lista.length && <tr><td colSpan={5} className="m">Nenhum material ainda. Cadastre os materiais que você mais usa — chapas, ferragens e fita — ou importe um projeto e crie a partir dos nomes que vierem dele.</td></tr>}
-    </tbody></table></div>
+      {!lista.length && <p className="m">Nenhum material ainda. Cadastre os materiais que você mais usa — chapas, ferragens e fita — ou importe um projeto e crie a partir dos nomes que vierem dele.</p>}
+    </div>
 
     <h3 style={{ marginTop: 18 }}>Adicionar preço por fornecedor</h3>
     <div className="g">

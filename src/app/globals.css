@@ -15,6 +15,20 @@ p{margin:0 0 10px}
 .m{color:var(--mut);font-size:13px}
 .mono{font-family:var(--mono)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:14px;box-shadow:var(--sh)}
+/* Listas verticais (Clientes, Fornecedores, Compras, Financeiro, Projetos,
+   Equipe): um item por linha, largura total, sem rolagem horizontal.
+   CAUSA RAIZ do bug do print: `.cards` nunca teve regra de CSS e o cartão
+   era um <a> inline — os cartões ficavam lado a lado e cortados. Agora o
+   contêiner é uma coluna flex e o cartão é um bloco flex de largura total. */
+.cards{display:flex;flex-direction:column;gap:10px;min-width:0}
+.cards .card{display:flex;flex-direction:column;gap:2px;margin-bottom:0;text-decoration:none;min-width:0;overflow-wrap:anywhere}
+.cards .card:hover{border-color:var(--faint)}
+.cards .card button{align-self:flex-start}
+.busca{display:block;margin:0 0 10px}
+/* Filtro como seletor (não fileira de chips): um <select> com as opções e
+   a contagem, ex. "Todos (2)", "Instagram (1)". Usado no canal (Clientes),
+   no status (Compras) e na aba (Financeiro). */
+.filtro{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:500;color:var(--mut);max-width:340px;margin:10px 0}
 input,select,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;width:100%;min-height:40px;transition:border-color .15s,box-shadow .15s}
 input::placeholder{color:var(--faint)}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0 3px var(--ring)}
