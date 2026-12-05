@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { db, bearer } from "@/lib/browser";
 import { useOrg } from "@/lib/useOrg";
 import { useToast } from "@/components/ui";
@@ -46,9 +47,16 @@ function priceM2(material: string | null, s: Settings): number {
 const parseEdges = (e: string | null) => { const v = parseFloat(String(e ?? "").replace(",", ".")); return Number.isFinite(v) ? v : 0; };
 
 export default function Projetista() {
-  const { org, ready } = useOrg(); const toast = useToast();
+  const { org, ready } = useOrg(); const toast = useToast(); const router = useRouter();
   const fr = useRef<HTMLIFrameElement>(null);
   const [pid, setPid] = useState(""); const [title, setTitle] = useState(""); const [h, setH] = useState(1100);
+  // Projetista avulso: sem pid, o desenho vive neste aparelho (localStorage)
+  // até ser vinculado a um projeto — designs.project_id não aceita nulo.
+  const AVULSO_KEY = "plana:projetista-avulso:v1";
+  const [linkPid, setLinkPid] = useState(""); const [linkTitle, setLinkTitle] = useState(""); const [linkCid, setLinkCid] = useState("");
+  const [allProjects, setAllProjects] = useState<{ id: string; title: string }[]>([]);
+  const [allClients, setAllClients] = useState<{ id: string; name: string }[]>([]);
+  const [busyLink, setBusyLink] = useState(false);
   const [parts, setParts] = useState<PartRow[]>([]);
   const [costs, setCosts] = useState<Costs | null>(null);
   const [sheets, setSheets] = useState<number | null>(null);
@@ -80,6 +88,42 @@ export default function Projetista() {
       if (Array.isArray(d.acab) && d.acab.length) { setSettings({ ...DEFAULT_SETTINGS, ...d, acab: d.acab }); setSettingsSaved(true); }
     });
   }, [org]);
+
+  // Listas para vincular o desenho avulso a um projeto/cliente existente.
+  useEffect(() => {
+    if (!org) return;
+    db().from("projects").select("id,title").eq("org_id", org).order("created_at", { ascending: false }).limit(50).then(r => setAllProjects((r.data ?? []) as { id: string; title: string }[]));
+    db().from("contacts").select("id,name").eq("org_id", org).order("name").then(r => setAllClients((r.data ?? []) as { id: string; name: string }[]));
+  }, [org]);
+
+  // ---- Projetista avulso: vincular o desenho a um projeto ou criar um ----
+  // O desenho avulso fica no localStorage até aqui; ao vincular, ele vai
+  // para designs (do projeto) e a tela recarrega já dentro do projeto.
+  function avulsoDesign(): Record<string, unknown> | null {
+    try { const raw = localStorage.getItem(AVULSO_KEY); return raw ? JSON.parse(raw) as Record<string, unknown> : null; } catch { return null; }
+  }
+  async function linkToProject(targetPid: string) {
+    if (!org || !targetPid || busyLink) return; setBusyLink(true);
+    const design = avulsoDesign();
+    if (design) {
+      const r = await db().from("designs").upsert({ org_id: org, project_id: targetPid, data: design, updated_at: new Date().toISOString() }, { onConflict: "project_id" });
+      if (r.error) { setBusyLink(false); toast(r.error.message, "err"); return; }
+      try { localStorage.removeItem(AVULSO_KEY); } catch { /* sem storage */ }
+    }
+    router.push(`/app/projetista?project=${targetPid}`);
+  }
+  async function createProjectFromDesign() {
+    if (!org || !linkTitle.trim() || busyLink) return; setBusyLink(true);
+    const y = await db().from("projects").insert({ org_id: org, contact_id: linkCid || null, title: linkTitle.trim(), stage: "lead" }).select("id").single();
+    if (y.error) { setBusyLink(false); toast(y.error.message, "err"); return; }
+    await db().from("timeline_events").insert({ org_id: org, project_id: y.data.id, kind: "lead", title: linkCid ? "Projeto criado a partir do Projetista" : "Projeto independente criado a partir do Projetista (sem cliente)" });
+    const design = avulsoDesign();
+    if (design) {
+      await db().from("designs").upsert({ org_id: org, project_id: y.data.id, data: design, updated_at: new Date().toISOString() }, { onConflict: "project_id" });
+      try { localStorage.removeItem(AVULSO_KEY); } catch { /* sem storage */ }
+    }
+    router.push(`/app/projetista?project=${y.data.id}`);
+  }
 
   // Painel de peças e custos: lê as peças enviadas pelo 3D, o último
   // instantâneo de custos gravado no desenho e a última proposta.
@@ -113,11 +157,11 @@ export default function Projetista() {
   useEffect(() => { loadPanel(); }, [org, pid]);
 
   useEffect(() => {
-    if (!org || !pid) return;
+    if (!org) return; // sem pid = projetista avulso: o 3D abre mesmo assim
     db().from("projects").select("title,contacts(name)").eq("id", pid).single().then(r => setTitle(`${(r.data as any)?.contacts?.name ?? ""}: ${r.data?.title ?? ""}`));
     const post = (m: any) => fr.current?.contentWindow?.postMessage(m, location.origin);
     const say = (msg: string) => post({ t: "status", msg });
-    const ev = (kind: string, t: string) => db().from("timeline_events").insert({ org_id: org, project_id: pid, kind, title: t });
+    const ev = (kind: string, t: string) => pid ? db().from("timeline_events").insert({ org_id: org, project_id: pid, kind, title: t }) : Promise.resolve();
     // A foto do ambiente vive em designs.data.ambiente; o 3D não a conhece,
     // então ela é fundida aqui a cada salvamento para não se perder.
     const saveDesign = async (design: any) => (await db().from("designs").upsert({ org_id: org, project_id: pid, data: { ...design, ...(ambRef.current ? { ambiente: ambRef.current } : {}) }, updated_at: new Date().toISOString() }, { onConflict: "project_id" })).error?.message;
@@ -134,16 +178,25 @@ export default function Projetista() {
       const d = e.data ?? {};
       if (d.t === "size") { if (Number.isFinite(d.h)) setH(Math.max(700, Math.ceil(d.h) + 8)); return; }
       if (d.t === "ready") {
-        const [r, s] = await Promise.all([
-          db().from("designs").select("data").eq("project_id", pid).maybeSingle(),
-          loadSettings(),
-        ]);
+        const s = await loadSettings();
         setSettings(s);
-        post({ t: "load", design: r.data?.data ?? null, settings: s });
+        // Avulso: o desenho vem deste aparelho; com projeto, vem do banco.
+        const design = pid
+          ? (await db().from("designs").select("data").eq("project_id", pid).maybeSingle()).data?.data ?? null
+          : avulsoDesign();
+        post({ t: "load", design, settings: s });
         return;
       }
-      if (d.t === "save") { say((await saveDesign(d.design)) ?? "Projeto salvo."); loadPanel(); return; }
+      if (d.t === "save") {
+        if (!pid) {
+          try { localStorage.setItem(AVULSO_KEY, JSON.stringify(d.design)); say("Desenho salvo neste aparelho (projetista avulso). Vincule a um projeto acima para guardar na nuvem."); }
+          catch { say("Não foi possível salvar neste aparelho."); }
+          return;
+        }
+        say((await saveDesign(d.design)) ?? "Projeto salvo."); loadPanel(); return;
+      }
       if (d.t === "parts") {
+        if (!pid) return say("Para enviar as peças ao projeto, primeiro vincule este desenho a um projeto (acima) ou crie um projeto a partir dele.");
         const s = d.summary; if (!s?.parts?.length) return say("Não há peças para enviar.");
         const er = await saveDesign(d.design); if (er) return say(er);
         await db().from("imports").delete().eq("project_id", pid).eq("source", "projetista");
@@ -157,6 +210,7 @@ export default function Projetista() {
         loadPanel(); return;
       }
       if (d.t === "quote") {
+        if (!pid) return say("Para gerar a proposta, primeiro vincule este desenho a um projeto (acima) ou crie um projeto a partir dele.");
         const q = d.summary?.quote; if (!q || !Number.isFinite(q.total)) return say("Preço inválido: confira os percentuais.");
         const er = await saveDesign(d.design); if (er) return say(er);
         const v = (await db().from("quotes").select("version").eq("project_id", pid).order("version", { ascending: false }).limit(1)).data?.[0]?.version ?? 0;
@@ -168,21 +222,22 @@ export default function Projetista() {
       }
       if (d.t === "renderlocal") {
         // Render realista feito no navegador (sem IA): sobe o JPG para o mesmo bucket e registra no histórico do projeto.
+        // Funciona também no projetista avulso (project_id nulo); a linha do tempo só existe com projeto.
         if (!(d.blob instanceof Blob)) return say("Imagem inválida.");
         const id = crypto.randomUUID(), path = `${org}/renders/${id}.jpg`;
         const up = await db().storage.from("project-files").upload(path, d.blob, { contentType: "image/jpeg" });
         if (up.error) return say(up.error.message);
-        await db().from("ai_jobs").insert({ id, org_id: org, project_id: pid, kind: "render-realista", provider: "plana-local", prompt: String(d.q ?? ""), output_path: path, status: "ok" });
+        await db().from("ai_jobs").insert({ id, org_id: org, project_id: pid || null, kind: "render-realista", provider: "plana-local", prompt: String(d.q ?? ""), output_path: path, status: "ok" });
         await ev("render", "Render realista salvo (gerado no navegador, sem IA)");
         say("Render salvo no projeto."); return;
       }
       if (d.t === "render") {
         if (!d.image) return say("3D indisponível neste navegador.");
         const blob = await (await fetch(d.image)).blob(), fd = new FormData();
-        fd.set("photo", new File([blob], "3d.png", { type: "image/png" })); fd.set("prompt", d.prompt); fd.set("org_id", org as string); fd.set("project_id", pid); fd.set("strength", String(d.strength));
+        fd.set("photo", new File([blob], "3d.png", { type: "image/png" })); fd.set("prompt", d.prompt); fd.set("org_id", org as string); fd.set("project_id", pid || ""); fd.set("strength", String(d.strength));
         say("Gerando render, pode levar alguns segundos…");
         const r = await fetch("/api/ai/render", { method: "POST", headers: { Authorization: `Bearer ${await bearer()}` }, body: fd }); const j = await r.json().catch(() => ({}));
-        if (j.url) { post({ t: "render", url: j.url }); say("Render pronto."); } else say(j.error ?? "Falha no render.");
+        if (j.url) { post({ t: "render", url: j.url }); say("Render pronto."); } else say(`${j.error ?? "Falha no render."}${j.dica ? ` ${j.dica}` : ""}`);
       }
     }
     window.addEventListener("message", onMsg); return () => window.removeEventListener("message", onMsg);
@@ -272,9 +327,12 @@ export default function Projetista() {
       fd.set("photo", new File([photo], "ambiente.jpg", { type: "image/jpeg" }));
       fd.set("prompt", buildSimPrompt());
       fd.set("org_id", org); fd.set("project_id", pid); fd.set("strength", String(strength));
+      // URL pública da foto (link assinado): o fallback Pollinations recebe a
+      // imagem por URL, não por bytes — sem ela, ele não consegue rodar.
+      fd.set("image_url", ambUrl);
       const r = await fetch("/api/ai/render", { method: "POST", headers: { Authorization: `Bearer ${await bearer()}` }, body: fd });
       const j = await r.json().catch(() => ({}));
-      if (!j.url) { toast(j.error ?? "Falha na simulação.", "err"); return; }
+      if (!j.url) { toast(`${j.error ?? "Falha na simulação."}${j.dica ? ` ${j.dica}` : ""}`, "err"); return; }
       // Liga o trabalho de IA à foto de entrada, para o histórico mostrar
       // de qual foto saiu cada simulação (ai_jobs.input_path já existe).
       if (j.job_id) await db().from("ai_jobs").update({ input_path: amb.photo }).eq("id", j.job_id);
@@ -287,7 +345,8 @@ export default function Projetista() {
   }
 
   if (!ready) return <div className="w">Carregando…</div>;
-  if (!pid) return <div className="w"><p>Abra o projetista a partir de um projeto no <Link href="/app">funil</Link>.</p></div>;
+  // Sem pid, a página continua: é o projetista avulso (banner abaixo). Só as
+  // seções que dependem de projeto (foto, peças) ficam escondidas.
 
   // ---- Painel: custos calculados a partir das peças enviadas ----
   const totalPieces = parts.reduce((s, p) => s + (p.qty || 0), 0);
@@ -310,12 +369,32 @@ export default function Projetista() {
   parts.forEach(p => { const a = p.raw?.ambiente ?? "Cozinha"; const l = byAmb.get(a) ?? []; l.push(p); byAmb.set(a, l); });
   const partCost = (p: PartRow) => (p.length_mm * p.width_mm / 1e6) * (p.qty || 0) * priceM2(p.material, settings);
 
-  return <div className="w"><Link href="/app" className="back">← Voltar ao funil</Link>
-    <div className="ph"><div><h1>Projetista 3D</h1><p>{title}</p></div>
-      <Link className="btn s" href={`/app/projetos/${pid}`}>Ver projeto →</Link></div>
+  return <div className="w">{pid ? <Link href="/app" className="back">← Voltar ao funil</Link> : <Link href="/app/projetos" className="back">← Projetos</Link>}
+    <div className="ph"><div><h1>Projetista 3D</h1><p>{pid ? title : "Projeto avulso — desenhe à vontade, sem cliente e sem projeto"}</p></div>
+      {pid && <Link className="btn s" href={`/app/projetos/${pid}`}>Ver projeto →</Link>}</div>
+    {!pid && <div className="card" style={{ borderLeft: "3px solid var(--acc)" }}>
+      <div className="lbl">Projetista avulso</div>
+      <p className="m">Você está desenhando sem projeto. Clique em <b>Salvar</b> no 3D para guardar o desenho neste aparelho e depois vincule a um projeto — ou crie um projeto novo a partir dele (com cliente ou sem cliente, ex.: peças de pronta entrega). Peças, custos, foto do ambiente e proposta só entram depois de vincular.</p>
+      <div className="f">
+        <label>Vincular a um projeto existente
+          <select value={linkPid} onChange={e => setLinkPid(e.target.value)}><option value="">Selecione o projeto…</option>{allProjects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select>
+        </label>
+        <label>Ou criar projeto novo (título)
+          <input value={linkTitle} placeholder="Ex.: Cozinha — pronta entrega" onChange={e => setLinkTitle(e.target.value)} />
+        </label>
+        <label>Cliente do projeto novo (opcional)
+          <select value={linkCid} onChange={e => setLinkCid(e.target.value)}><option value="">Sem cliente (independente)</option>{allClients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+        </label>
+      </div>
+      <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+        <button className="btn" disabled={!linkPid || busyLink} onClick={() => linkToProject(linkPid)}>{busyLink ? "Vinculando…" : "Vincular desenho a este projeto"}</button>
+        <button className="btn s" disabled={!linkTitle.trim() || busyLink} onClick={createProjectFromDesign}>{busyLink ? "Criando…" : "Criar projeto a partir deste desenho"}</button>
+        <Link className="btn s" href="/app/projetos/novo">Novo projeto no funil</Link>
+      </div>
+    </div>}
     <iframe ref={fr} src="/projetista.html" title="Projetista 3D" style={{ width: "100%", height: h, border: 0, display: "block", background: "transparent" }} />
 
-    <div className="card" style={{ marginTop: 18 }}>
+    {pid && <div className="card" style={{ marginTop: 18 }}>
       <div className="lbl">Foto do ambiente</div>
       <p className="m">Envie a foto do cômodo do cliente e simule a peça nela com IA, antes de fechar o orçamento — o cliente vê o móvel no ambiente dele. A foto fica salva no projeto; a simulação é uma ilustração comercial, não é projeto executivo.</p>
       {!amb ? (
@@ -370,9 +449,9 @@ export default function Projetista() {
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{sims.map(s => <a key={s.id} href={s.url} target="_blank" rel="noreferrer" title={new Date(s.created_at).toLocaleString("pt-BR")}><img src={s.url} alt={`Simulação de ${new Date(s.created_at).toLocaleDateString("pt-BR")}`} width={96} height={96} style={{ objectFit: "cover", borderRadius: 8 }} /></a>)}</div>
         </div>}
       </>)}
-    </div>
+    </div>}
 
-    <div className="card" style={{ marginTop: 18 }}>
+    {pid && <div className="card" style={{ marginTop: 18 }}>
       <div className="lbl">Peças e custos do projeto</div>
       {!panelReady ? <p className="m">Carregando peças…</p> : parts.length === 0 ? (
         <p className="m">Nenhuma peça enviada ainda. Monte os módulos no 3D acima e clique em “Enviar peças e corte ao projeto” — a lista de peças, com ambiente e custo, aparece aqui e alimenta o plano de corte e as compras.</p>
@@ -410,7 +489,7 @@ export default function Projetista() {
         {!costs && <p className="m" style={{ marginTop: 10 }}>Ferragens e totais finais são calculados pelo 3D: envie as peças pelo botão do 3D para gravar o instantâneo completo. Chapas, fita e mão de obra acima já são calculadas aqui, na plataforma.</p>}
         {quote && <p style={{ marginTop: 12 }}>Última proposta: <b>v{quote.version} · {quote.status} · {brl(quote.total)}</b> — <Link className="lnk" href={`/app/projetos/${pid}`}>abrir o projeto</Link></p>}
       </>)}
-    </div>
+    </div>}
 
     <div className="card">
       <div className="lbl">Custos e acabamentos da empresa</div>
