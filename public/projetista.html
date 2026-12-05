@@ -92,8 +92,14 @@ a.btn:hover{background:var(--soft)}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
 <script>const $=s=>document.querySelector(s),R=n=>n.toLocaleString("pt-BR",{style:"currency",currency:"BRL",maximumFractionDigits:0});
-const ACAB={"Branco TX":{m2:52,c:0xf1f1ec,k:"mel"},"Amadeirado":{m2:78,c:0xb98b5e,k:"wood"},"Laca ou PU":{m2:210,c:0x3f5b4a,k:"laca"}};
-const FERR={padrao:{dob:6,cor:22,pux:15,pe:5,sup:25,kit:180,bar:18},premium:{dob:18,cor:65,pux:15,pe:5,sup:25,kit:320,bar:35}};
+// Acabamentos e ferragens: valores padrão da empresa; a plataforma pode
+// substituí-los pelos custos reais da marcenaria (tabela projetista_settings,
+// migration 0009) por postMessage {t:"settings"} ou junto com {t:"load"}.
+let ACAB={"Branco TX":{m2:52,c:0xf1f1ec,k:"mel"},"Amadeirado":{m2:78,c:0xb98b5e,k:"wood"},"Laca ou PU":{m2:210,c:0x3f5b4a,k:"laca"}};
+let FERR={padrao:{dob:6,cor:22,pux:15,pe:5,sup:25,kit:180,bar:18},premium:{dob:18,cor:65,pux:15,pe:5,sup:25,kit:320,bar:35}};
+// Ambientes do projeto: cada módulo pertence a um ambiente, e a lista de
+// peças na plataforma é agrupada por ele.
+const AMBIENTES=["Cozinha","Quarto","Banheiro","Sala","Escritório","Área gourmet","Lavanderia","Closet"];
 const FN={dob:"Dobradiças",cor:"Corrediças (par)",pux:"Puxadores",pe:"Pés reguláveis",sup:"Suportes de aéreo (par)",kit:"Kit trilho de correr",bar:"Barra de cabideiro"};
 const SW=2750,SH=1840,K=4,SM2=SW*SH/1e6;
 // Catálogo de módulos. Para criar um tipo novo basta acrescentar uma entrada (depois ele passa a viver no banco, por empresa).
@@ -111,7 +117,7 @@ const CAT={
  custom:{n:"Personalizado",row:"c",W:600,H:870,D:560,portas:0,gav:0,prat:0,y:0,rod:0,ye:1,custom:1}
 };
 let G={t:15,ac:"Branco TX",pc:"Amadeirado",ferr:"padrao",fita:3,mo:12,mod:90,mg:28,rt:8,im:6,vd:3},nid=1,tab="pecas",fit=true;
-const mkM=(tipo,o={})=>{const c=CAT[tipo];return{id:nid++,tipo,W:c.W,H:c.H,D:c.D,portas:c.portas,gav:c.gav,prat:c.prat,y:c.y,gap:0,nicho:c.nicho??0,nichoY:c.nichoY??0,cab:c.cab??0,correr:c.correr??0,pecas:"",...o}};
+const mkM=(tipo,o={})=>{const c=CAT[tipo];return{id:nid++,tipo,amb:"Cozinha",W:c.W,H:c.H,D:c.D,portas:c.portas,gav:c.gav,prat:c.prat,y:c.y,gap:0,nicho:c.nicho??0,nichoY:c.nichoY??0,cab:c.cab??0,correr:c.correr??0,pecas:"",...o}};
 let M=[mkM("balcao",{W:1000}),mkM("gaveteiro",{gav:3}),mkM("aereo",{W:1000}),mkM("aereo",{portas:1})],sel=M[0].id;
 const lab=m=>CAT[m.tipo].n+" "+m.W;
 
@@ -152,7 +158,7 @@ const key=mat=>mat=="corpo"?`${G.ac} ${G.t} mm`:mat=="porta"?`${G.pc} ${G.t} mm`
 const m2=mat=>mat=="corpo"?ACAB[G.ac].m2:mat=="porta"?ACAB[G.pc].m2:20;
 function calc(){
   const all=[],H={dob:0,cor:0,pux:0,pe:0,sup:0,kit:0,bar:0},X=[],g={};
-  M.forEach(m=>{const r=gen(m);r.P.forEach(p=>all.push({...p,mod:lab(m)}));for(const k in H)H[k]+=r.H[k];r.X.forEach(x=>X.push(`${lab(m)}: ${x}`))});
+  M.forEach(m=>{const r=gen(m);r.P.forEach(p=>all.push({...p,mod:lab(m),amb:m.amb}));for(const k in H)H[k]+=r.H[k];r.X.forEach(x=>X.push(`${lab(m)}: ${x}`))});
   all.forEach(p=>{const k=key(p.mat);(g[k]??={m2:m2(p.mat),list:[],over:0});
     for(let i=0;i<p.q;i++){const w=Math.max(p.w,p.h),h=Math.min(p.w,p.h);if(w>SW||h>SH){g[k].over++}else g[k].list.push({w,h,n:p.nome})}});
   let mat=0;const groups=Object.entries(g).map(([k,v])=>{const sheets=pack(v.list),used=v.list.reduce((s,p)=>s+p.w*p.h,0);
@@ -185,7 +191,8 @@ function ui(){
   if(!$("#addsel").options.length)$("#addsel").innerHTML=Object.keys(CAT).map(k=>`<option value="${k}">${CAT[k].n}</option>`).join("");
   $("#chips").innerHTML=M.map(m=>`<button class="${m.id==sel?"on":""}" onclick="sel=${m.id};ui()">${lab(m)}</button>`).join("");
   const m=cur(),c=CAT[m.tipo];
-  $("#form").innerHTML=fl(m).map(([k,l,a,b])=>`<label>${l}<input type="number" value="${m[k]}" oninput="setM('${k}',this.value,${a},${b},0)" onchange="setM('${k}',this.value,${a},${b},1)"></label>`).join("")
+  $("#form").innerHTML=`<label>Ambiente<select onchange="cur().amb=this.value;ui()">${AMBIENTES.map(a=>`<option ${m.amb==a?"selected":""}>${a}</option>`).join("")}</select></label>`
+   +fl(m).map(([k,l,a,b])=>`<label>${l}<input type="number" value="${m[k]}" oninput="setM('${k}',this.value,${a},${b},0)" onchange="setM('${k}',this.value,${a},${b},1)"></label>`).join("")
    +(c.correr!==undefined?`<label class="ck"><input type="checkbox" ${m.correr?"checked":""} onchange="setM('correr',this.checked?1:0,0,1,1)"> Portas de correr</label>`:"")
    +(c.cab!==undefined?`<label class="ck"><input type="checkbox" ${m.cab?"checked":""} onchange="setM('cab',this.checked?1:0,0,1,1)"> Barra de cabideiro</label>`:"")
    +(c.custom?`<label style="grid-column:1/3">Peças (uma por linha: nome;largura;altura;qtd;material corpo, porta ou fundo)<textarea rows="5" oninput="cur().pecas=this.value;refresh()">${m.pecas}</textarea></label>`:"");
@@ -368,20 +375,39 @@ async function realRender(){
     rBusy=false;btn.textContent="Render realista"}
 }
 function saveRender(){if(!rBlob)return;$("#st").textContent="Enviando render…";parent.postMessage({t:"renderlocal",blob:rBlob,q:$("#rq").value},location.origin)}
-function aiPrompt(){const W={"Branco TX":"white","Amadeirado":"warm oak wood","Laca ou PU":"dark green lacquered"};return `photo of a modern interior with custom built-in cabinetry, ${W[G.pc]} cabinet doors, ${W[G.ac]} cabinet bodies, black handles, white wall, natural daylight, realistic, high detail`}
+function aiPrompt(){const W={"Branco TX":"white","Amadeirado":"warm oak wood","Laca ou PU":"dark green lacquered"};return `photo of a modern interior with custom built-in cabinetry, ${W[G.pc]||G.pc} cabinet doors, ${W[G.ac]||G.ac} cabinet bodies, black handles, white wall, natural daylight, realistic, high detail`}
+// Custos da empresa vindos da plataforma (tabela projetista_settings):
+// substituem os acabamentos e os parâmetros padrão. O acabamento do projeto
+// que não existir no catálogo novo volta para o primeiro da lista.
+const KIND_COLOR={mel:0xf1f1ec,wood:0xb98b5e,laca:0x3f5b4a};
+function applySettings(s){if(!s)return;
+  if(s.acab&&s.acab.length){const n={};s.acab.forEach(a=>{if(a.nome&&isFinite(+a.m2))n[a.nome]={m2:+a.m2,c:KIND_COLOR[a.tipo]??0xf1f1ec,k:a.tipo||"mel"}});
+    if(Object.keys(n).length){ACAB=n;if(!ACAB[G.ac])G.ac=Object.keys(ACAB)[0];if(!ACAB[G.pc])G.pc=Object.keys(ACAB)[0]}}
+  ["t","fita","mo","mod","mg","rt","im","vd"].forEach(k=>{if(isFinite(+s[k]))G[k]=+s[k]});
+  ui()}
 function summary(){const c=calc();
-  const parts=c.all.map(p=>({name:p.nome,module:p.mod,material:key(p.mat),thickness_mm:p.mat=="fundo"?6:G.t,length_mm:Math.max(p.w,p.h),width_mm:Math.min(p.w,p.h),qty:p.q,edges:p.edge?p.edge.toFixed(2)+" m":null}));
+  const parts=c.all.map(p=>({name:p.nome,module:p.mod,ambiente:p.amb||"Cozinha",material:key(p.mat),thickness_mm:p.mat=="fundo"?6:G.t,length_mm:Math.max(p.w,p.h),width_mm:Math.min(p.w,p.h),qty:p.q,edges:p.edge?p.edge.toFixed(2)+" m":null}));
+  // Custo por módulo (material por área líquida; ferragens e mão de obra ficam
+  // nos totais, porque o plano de corte e as ferragens são calculados no conjunto).
+  const byModule=M.map(m=>{const r=gen(m);
+    const area=r.P.reduce((s,p)=>s+p.w*p.h*p.q,0)/1e6, mat=r.P.reduce((s,p)=>s+(p.w*p.h/1e6)*m2(p.mat)*p.q,0);
+    return{mod:lab(m),ambiente:m.amb||"Cozinha",pieces:r.P.reduce((s,p)=>s+p.q,0),areaM2:+area.toFixed(2),custoMaterial:Math.round(mat)}});
+  const costs={mat:c.mat,fer:c.fer,fita:c.fita,mo:c.mo,custo:c.custo,preco:c.preco,chapas:c.chapas,pieces:c.pieces,ml:c.ml,byModule};
   const plan={total:c.chapas,utilization:c.chapas?c.groups.reduce((s,x)=>s+x.util*x.sheets.length,0)/c.chapas:0,groups:c.groups.map(x=>({key:x.k,count:x.sheets.length,utilization:x.util}))};
   const ar=M.map(m=>gen(m).P.reduce((s,p)=>s+p.w*p.h*p.q,0)),tot=ar.reduce((a,b)=>a+b,0)||1;
-  return{parts,plan,warnings:c.X,quote:{total:c.preco,params:{mg:G.mg,rt:G.rt,im:G.im,vd:G.vd},rows:M.map((m,i)=>({n:lab(m),ml:m.W/1000,price:c.preco*ar[i]/tot}))}}}
-function send(t){const m={t,design:{G,M,nid}};if(t=="parts"||t=="quote")m.summary=summary();
+  return{parts,plan,costs,warnings:c.X,quote:{total:c.preco,params:{mg:G.mg,rt:G.rt,im:G.im,vd:G.vd},rows:M.map((m,i)=>({n:lab(m),ml:m.W/1000,price:c.preco*ar[i]/tot}))}}}
+function send(t){const m={t,design:{G,M,nid,costs:summary().costs}};if(t=="parts"||t=="quote")m.summary=summary();
   if(t=="render"){m.image=shot();m.prompt=aiPrompt();m.strength=+$("#str").value}
   $("#st").textContent="Enviando…";parent.postMessage(m,location.origin)}
 // Modo embutido: dentro da plataforma (iframe), a página fala com o app por postMessage; o app grava no Supabase.
 function embed(){if(parent===window)return;document.body.classList.add("emb");$("#bar").style.display="flex";
   new ResizeObserver(()=>parent.postMessage({t:"size",h:document.documentElement.scrollHeight},location.origin)).observe(document.body);
   addEventListener("message",e=>{if(e.origin!==location.origin)return;const d=e.data||{};
-    if(d.t=="load"&&d.design){G=d.design.G;M=d.design.M;nid=d.design.nid;sel=M[0].id;fit=true;ui()}
+    if(d.t=="load"&&d.design){if(d.settings)applySettings(d.settings);G=d.design.G;M=d.design.M;nid=d.design.nid;
+      if(!ACAB[G.ac])G.ac=Object.keys(ACAB)[0];if(!ACAB[G.pc])G.pc=Object.keys(ACAB)[0];
+      sel=M[0].id;fit=true;ui()}
+    if(d.t=="load"&&!d.design&&d.settings)applySettings(d.settings);
+    if(d.t=="settings")applySettings(d.settings);
     if(d.t=="status")$("#st").textContent=d.msg;
     if(d.t=="render")$("#rd").innerHTML=`<img src="${d.url}" alt="Render com IA"><p class="m" style="margin-top:8px">Ilustração comercial gerada por IA. Não é projeto executivo.</p>`});
   parent.postMessage({t:"ready"},location.origin)}
