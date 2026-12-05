@@ -38,10 +38,12 @@ export default function Clientes() {
       <button onClick={() => setOpen(true)}>+ Novo cliente</button></div>
     {msg && <p className="err">{msg}</p>}
     <input className="busca" placeholder="Buscar por nome, telefone, e-mail ou canal…" value={busca} onChange={e => setBusca(e.target.value)} aria-label="Buscar clientes" />
-    {porCanal.length > 0 && <div className="filtros" aria-label="Clientes por canal">
-      <button className={canal === "" ? "on" : ""} onClick={() => setCanal("")}>Todos ({(l ?? []).length})</button>
-      {porCanal.map(([k, n]) => <button key={k} className={canal === k ? "on" : ""} onClick={() => setCanal(canal === k ? "" : k)}>{k} ({n})</button>)}
-    </div>}
+    {porCanal.length > 0 && <label className="filtro">Canal
+      <select value={canal} onChange={e => setCanal(e.target.value)} aria-label="Filtrar clientes por canal">
+        <option value="">Todos ({(l ?? []).length})</option>
+        {porCanal.map(([k, n]) => <option key={k} value={k}>{k} ({n})</option>)}
+      </select>
+    </label>}
     {!l && <Skeleton lines={4} />}
     {l && !lista.length && <p className="m">{busca || canal ? "Nada encontrado com esses filtros." : "Nenhum cliente cadastrado."}</p>}
     <div className="cards">{lista.map(c => <Link key={c.id} href={`/app/gestao/clientes/${c.id}`} className="card">

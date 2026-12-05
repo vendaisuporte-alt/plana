@@ -5,6 +5,7 @@ import { useGestaoOrg } from "@/lib/useGestaoOrg";
 import { Drawer, Skeleton, useToast } from "@/components/ui";
 import { brl } from "@/lib/pricing";
 import { num, dataBR, diasEntre, hoje, FORMAS } from "@/lib/gestao";
+import NfImport from "@/components/NfImport";
 
 const STATUS = { a_comprar: "A comprar", pedido: "Pedido feito", recebido: "Recebido" } as const;
 const FILTRO = ["todas", "a_comprar", "pedido", "recebido"] as const;
@@ -18,6 +19,7 @@ export default function Compras() {
   const [nfFoto, setNfFoto] = useState<File | null>(null); const [nfFotoPath, setNfFotoPath] = useState("");
   const [nfUrls, setNfUrls] = useState<Record<string, string>>({});
   const [open, setOpen] = useState(false); const [busca, setBusca] = useState(""); const [st, setSt] = useState<typeof FILTRO[number]>("todas");
+  const [nf, setNf] = useState(false);
   const load = async () => {
     const r = await db().from("purchase_orders").select("*, suppliers(name), projects(title)").eq("org_id", org!).order("created_at", { ascending: false });
     const rows = r.data ?? []; setL(rows);
@@ -63,9 +65,17 @@ export default function Compras() {
   const canSave = f.item.trim() && f.supplier_id && f.forma && f.venc_pagto;
   return <div>
     <div className="ph"><div><h1>Compras</h1><p>{lista.length} compra(s) · total {brl(total)}.</p></div>
-      <button onClick={() => setOpen(true)}>+ Nova compra</button></div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button className="s" onClick={() => setNf(v => !v)}>{nf ? "Fechar leitura de NF" : "Ler nota fiscal"}</button>
+        <button onClick={() => setOpen(true)}>+ Nova compra</button>
+      </div></div>
+    {nf && org && <NfImport org={org} onDone={load} />}
     <input className="busca" placeholder="Buscar por item, fornecedor, projeto ou NF…" value={busca} onChange={e => setBusca(e.target.value)} aria-label="Buscar compras" />
-    <div className="filtros">{FILTRO.map(k => <button key={k} className={st === k ? "on" : ""} onClick={() => setSt(k)}>{k === "todas" ? "Todas" : STATUS[k]}</button>)}</div>
+    <label className="filtro">Status
+      <select value={st} onChange={e => setSt(e.target.value as typeof FILTRO[number])} aria-label="Filtrar compras por status">
+        {FILTRO.map(k => <option key={k} value={k}>{k === "todas" ? "Todas" : STATUS[k]}</option>)}
+      </select>
+    </label>
     {!l && <Skeleton lines={4} />}
     {l && !lista.length && <p className="m">{busca || st !== "todas" ? "Nada encontrado com esses filtros." : "Nenhuma compra registrada."}</p>}
     <div className="cards">{lista.map(x => { const pg = pagoTag(x); return <div key={x.id} className="card">

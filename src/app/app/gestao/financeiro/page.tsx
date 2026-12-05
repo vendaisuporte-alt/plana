@@ -34,7 +34,11 @@ export default function Financeiro() {
       <div className="stat"><div className="l">A pagar</div><div className="v">R$ {tot("saida", false).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</div></div>
       <div className="stat"><div className="l">Vencido</div><div className="v">R$ {venc.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</div></div>
     </div>
-    <div className="filtros">{([["todos", "Todos"], ["atrasados", "Atrasados"], ["a_receber", "A receber"], ["a_pagar", "A pagar"]] as const).map(([k, v]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{v}</button>)}</div>
+    <label className="filtro">Mostrar
+      <select value={tab} onChange={e => setTab(e.target.value as typeof tab)} aria-label="Filtrar lançamentos">
+        {([["todos", "Todos"], ["atrasados", "Atrasados"], ["a_receber", "A receber"], ["a_pagar", "A pagar"]] as const).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+      </select>
+    </label>
     {!l && <Skeleton lines={4} />}
     {l && !lista.length && <p className="m">Nada por aqui.</p>}
     <div className="cards">{lista.map(x => <div key={x.origem + x.id} className="card">

@@ -110,6 +110,29 @@ export const groq: TextProvider = {
     return (await r.json()).choices[0].message.content as string;
   },
 };
+// Visão do Groq — SÓ para imagem ou PDF escaneado de NF (sem camada de
+// texto). O caminho principal da NF é determinístico (parse.ts) e não usa
+// IA nem chave. Modelo: meta-llama/llama-4-scout-17b-16e-instruct (visão,
+// JSON mode, base64 até 4 MB), trocável por GROQ_VISION_MODEL. Sem
+// GROQ_API_KEY, a leitura de imagem devolve erro claro e o PDF com texto
+// continua funcionando.
+export const groqVision = {
+  name: "groq-vision",
+  async readImage(prompt: string, image: { base64: string; mime: string }): Promise<string> {
+    const key = process.env.GROQ_API_KEY;
+    if (!key) throw new Error("Leitura de imagem precisa da chave gratuita do Groq: crie em console.groq.com/keys e defina GROQ_API_KEY no servidor. O PDF com camada de texto continua funcionando sem ela.");
+    if (image.base64.length > 4_000_000) throw new Error("Imagem grande demais para a visão do Groq (limite de 4 MB em base64) — envie uma foto menor ou o PDF com texto.");
+    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: process.env.GROQ_VISION_MODEL ?? "meta-llama/llama-4-scout-17b-16e-instruct",
+        messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: `data:${image.mime};base64,${image.base64}` } }] }],
+        response_format: { type: "json_object" }, temperature: 0,
+      }) });
+    if (!r.ok) throw new Error(`groq visão ${r.status}: ${await r.text()}`);
+    return (await r.json()).choices[0].message.content as string;
+  },
+};
 const images: Record<string, ImageProvider> = { cloudflare, pollinations };
 export const imageProvider = () => images[process.env.IMAGE_PROVIDER ?? "cloudflare"] ?? cloudflare;
 // Fallback gratuito-com-chave: só existe quando a chave está configurada.
