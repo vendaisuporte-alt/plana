@@ -6,6 +6,7 @@ import { Contrato, Compras, Producao } from "./Gestao";
 import { Rentabilidade } from "./Rent";
 import { Room, Table, Params, DEFAULT_TABLE, DEFAULT_PARAMS, calc, brl, STAGES } from "@/lib/pricing";
 import { round2 } from "@/lib/gestao";
+import { statusProposta } from "@/lib/proposta";
 import { useToast, DecimalInput } from "./ui";
 import ImportWizard from "./ImportWizard";
 
@@ -39,12 +40,25 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
   const [rooms, setRooms] = useState<Room[]>([{ n: "Cozinha", ml: 6, ac: Object.keys(DEFAULT_TABLE.ac)[0], fp: false, led: false, gav: 4 }]);
   const [t, setT] = useState<Table>(DEFAULT_TABLE); const [tid, setTid] = useState<string>(); const [pr, setPr] = useState<Params>(DEFAULT_PARAMS);
   const [link, setLink] = useState("");
+  const [quote, setQuote] = useState<any>(null);
+  // Última proposta do projeto, com o status de abertura/aceite. Sem a
+  // migration 0014 as colunas viewed_at/view_count não existem: a consulta
+  // com elas falha e cai para a consulta antiga (viewsTracked: false) — a
+  // tela continua funcionando e só não mostra a abertura.
+  const loadQuote = async () => {
+    const cols = "data,share_token,status,viewed_at,view_count,total,version,created_at";
+    let tracked = true;
+    let q: any = await db().from("quotes").select(cols).eq("project_id", p.id).order("version", { ascending: false }).limit(1);
+    if (q.error) { tracked = false; q = await db().from("quotes").select("data,share_token,status,total,version,created_at").eq("project_id", p.id).order("version", { ascending: false }).limit(1); }
+    const row = q.data?.[0] ?? null;
+    setQuote(row ? { ...row, viewsTracked: tracked } : null);
+    if (row) { const d = row.data; setRooms(d.rooms); setPr(d.params); setLink(`${location.origin}/p/${row.share_token}`); }
+  };
   const loadTl = async () => setTl((await db().from("timeline_events").select("*").eq("project_id", p.id).order("created_at", { ascending: false })).data ?? []);
   const ev = (kind: string, title: string) => db().from("timeline_events").insert({ org_id: org, project_id: p.id, kind, title });
   useEffect(() => { loadTl(); (async () => {
     const a = await db().from("price_tables").select("id,data").eq("org_id", org).eq("active", true).limit(1); if (a.data?.[0]) { setT(a.data[0].data); setTid(a.data[0].id); }
-    const q = await db().from("quotes").select("data,share_token").eq("project_id", p.id).order("version", { ascending: false }).limit(1);
-    if (q.data?.[0]) { const d = q.data[0].data; setRooms(d.rooms); setPr(d.params); setLink(`${location.origin}/p/${q.data[0].share_token}`); }
+    loadQuote();
   })(); }, [p.id]);
 
   const c = calc(rooms, t, pr);
@@ -55,7 +69,7 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
     const r = await db().from("quotes").insert({ org_id: org, project_id: p.id, version: v + 1, status: "enviada", total: round2(c.price), margin_pct: pr.mg, data: { rooms, params: pr, rows: c.rows } }).select("share_token").single();
     if (r.error) return toast(r.error.message, "err");
     setLink(`${location.origin}/p/${r.data.share_token}`); await db().from("projects").update({ value: round2(c.price) }).eq("id", p.id);
-    await ev("orcamento", `Proposta v${v + 1} gerada: ${brl(c.price)}`); loadTl(); onSaved(); toast(`Proposta v${v + 1} gerada: ${brl(c.price)}`);
+    loadQuote(); await ev("orcamento", `Proposta v${v + 1} gerada: ${brl(c.price)}`); loadTl(); onSaved(); toast(`Proposta v${v + 1} gerada: ${brl(c.price)}`);
   }
   async function saveTable() { const r = tid ? await db().from("price_tables").update({ data: t }).eq("id", tid) : await db().from("price_tables").insert({ org_id: org, name: "Padrão", data: t }); toast(r.error ? r.error.message : "Tabela salva", r.error ? "err" : "ok"); }
   // Os campos numéricos usam DecimalInput (texto enquanto se digita,
@@ -101,6 +115,7 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
         <label key={k} className="m">{l}<DecimalInput value={pr[k]} onChange={v => setPr({ ...pr, [k]: v ?? 0 })} ariaLabel={l} /></label>)}</div>
       {c && <p><b>Preço final: {brl(c.price)}</b> <span className="m">custo {brl(c.cost)}, margem {brl(c.margem)}, {c.ml.toFixed(1)} m, {brl(c.price / (c.ml || 1))}/m</span></p>}
       <button onClick={saveQuote}>Gerar proposta com link</button> {link && <span className="m"> <a href={link} target="_blank">{link}</a></span>}
+      {quote && <p className="m" style={{ marginTop: 6 }}>Proposta v{quote.version} · {brl(Number(quote.total))} · {statusProposta(quote).texto} <button className="s" onClick={loadQuote}>Atualizar</button></p>}
       <details style={{ marginTop: 10 }}><summary>Tabela de custos da empresa</summary><div className="g">
         {Object.entries(t.ac).map(([k, v]) => <label key={k} className="m">{k} (R$/m)<DecimalInput value={v} onChange={n => setT({ ...t, ac: { ...t.ac, [k]: n ?? 0 } })} ariaLabel={`${k} em reais por metro`} /></label>)}
         {(["fp", "led", "gav", "mo"] as const).map(k => <label key={k} className="m">{{ fp: "Ferragem premium R$/m", led: "LED R$/m", gav: "Gaveta R$/un", mo: "Fábrica e montagem R$/m" }[k]}<DecimalInput value={t[k]} onChange={n => setT({ ...t, [k]: n ?? 0 })} ariaLabel={{ fp: "Ferragem premium em reais por metro", led: "LED em reais por metro", gav: "Gaveta em reais por unidade", mo: "Fábrica e montagem em reais por metro" }[k]} /></label>)}
