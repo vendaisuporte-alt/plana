@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { db } from "@/lib/browser";
 import { useGestaoOrg } from "@/lib/useGestaoOrg";
 import { Drawer, Skeleton, useToast } from "@/components/ui";
-import { Fluxo, hoje, num, soma, dataCaixa, dataBR, atrasado, diasEntre, FORMAS } from "@/lib/gestao";
+import { Fluxo, hoje, num, soma, dataCaixa, dataBR, atrasado, diasEntre, FORMAS, brl2 } from "@/lib/gestao";
 
 export default function Financeiro() {
   const toast = useToast();
@@ -29,10 +29,10 @@ export default function Financeiro() {
     <div className="ph"><div><h1>Financeiro</h1><p>Receitas e despesas da empresa.</p></div>
       <button onClick={() => setOpen(true)}>+ Novo lançamento</button></div>
     {!l ? <Skeleton lines={4} /> : <div className="stats">
-      <div className="stat"><div className="l">Saldo em caixa</div><div className="v">R$ {saldo.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</div></div>
-      <div className="stat"><div className="l">A receber</div><div className="v">R$ {tot("entrada", false).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</div></div>
-      <div className="stat"><div className="l">A pagar</div><div className="v">R$ {tot("saida", false).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</div></div>
-      <div className="stat"><div className="l">Vencido</div><div className="v">R$ {venc.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</div></div>
+      <div className="stat"><div className="l">Saldo em caixa</div><div className="v">{brl2(saldo)}</div></div>
+      <div className="stat"><div className="l">A receber</div><div className="v">{brl2(tot("entrada", false))}</div></div>
+      <div className="stat"><div className="l">A pagar</div><div className="v">{brl2(tot("saida", false))}</div></div>
+      <div className="stat"><div className="l">Vencido</div><div className="v">{brl2(venc)}</div></div>
     </div>}
     <label className="filtro">Mostrar
       <select value={tab} onChange={e => setTab(e.target.value as typeof tab)} aria-label="Filtrar lançamentos">
@@ -44,7 +44,7 @@ export default function Financeiro() {
     <div className="cards">{lista.map(x => <div key={x.origem + x.id} className="card">
       <b>{x.descricao}</b>
       <span className="m">{x.kind === "entrada" ? "Entrada" : "Saída"} · {dataBR(dataCaixa(x))}{x.forma ? ` · ${x.forma}` : ""} · {x.origem === "lancamento" ? "Avulso" : x.origem === "recebimento" ? "Parcela de contrato" : "Compra"}</span>
-      <span style={{ color: x.kind === "entrada" ? "#33604a" : "#a83a2e", fontWeight: 600 }}>{x.kind === "entrada" ? "+" : "−"} R$ {num(x.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
+      <span style={{ color: x.kind === "entrada" ? "#33604a" : "#a83a2e", fontWeight: 600 }}>{x.kind === "entrada" ? "+" : "−"} {brl2(num(x.valor))}</span>
       <span>{x.pago_em ? <span className="tag g">pago {dataBR(x.pago_em.slice(0, 10))}</span> : atrasado(x) ? <span className="tag r">{diasEntre(dataCaixa(x), hoje())} dias</span> : <span className="tag y">a vencer</span>}</span>
       {!x.pago_em && x.origem === "lancamento" && <button className="s" onClick={() => pago(x)}>Marcar pago</button>}
       {x.origem === "lancamento" && <button className="s" onClick={() => exclui(x)}>Excluir</button>}

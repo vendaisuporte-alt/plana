@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { db } from "@/lib/browser";
 import { brl } from "@/lib/pricing";
-import { n2 } from "@/lib/gestao";
+import { n2, round2 } from "@/lib/gestao";
 import { MEDICAO_CHECK, faltasMedicao, mensagemMedicao } from "@/lib/visita";
 import { useToast } from "./ui";
 
@@ -52,7 +52,7 @@ export function Aditivos({ org, p, ev, onSaved }: { org: string; p: any; ev: Ev;
   }
   async function approve(a: any) {
     await db().from("change_orders").update({ status: "aprovado" }).eq("id", a.id);
-    await db().from("projects").update({ value: (p.value ?? 0) + Number(a.amount) }).eq("id", p.id);
+    await db().from("projects").update({ value: round2((p.value ?? 0) + Number(a.amount)) }).eq("id", p.id);
     await ev("aditivo", `Aditivo aprovado pelo cliente: ${a.description} (${brl(a.amount)}, +${a.days_impact} dias)`); load(); onSaved(); toast("Aditivo aprovado");
   }
   return <div style={{ marginTop: 16 }}><h3>Aditivos (mudanças depois da aprovação)</h3>

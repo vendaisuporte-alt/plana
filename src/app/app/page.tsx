@@ -16,6 +16,14 @@ export default function Funil() {
     setErr(error?.message ?? ""); setPs(data ?? []);
   }, [org]);
   useEffect(() => { load(); }, [load]);
+  // O Funil é a tela que o usuário abre e reabre o dia todo: recarrega
+  // quando volta a ficar visível, para nunca mostrar uma primeira
+  // renderização defasada (etapa/valor antigos).
+  useEffect(() => {
+    const onVis = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [load]);
   // Igual ao detalhe do projeto: otimista e sem sobreposição, para o cartão
   // mostrar a etapa escolhida na hora e não voltar para a antiga no meio
   // da gravação. O cartão só muda de coluna depois que a gravação confirma.
