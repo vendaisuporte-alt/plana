@@ -1,28 +1,85 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { db } from "@/lib/browser";
 import { BRAND } from "@/lib/brand";
 import { DEFAULT_TABLE } from "@/lib/pricing";
 import { OrgCtx } from "@/lib/useOrg";
+import { ToastProvider, useToast } from "@/components/ui";
 
 const P = {
+  hoje: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   funil: <><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z" /></>,
   proj: <><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></>,
+  d3: <><path d="M12 2 2 7l10 5 10-5-10-5Z" /><path d="M2 17l10 5 10-5" /><path d="M2 12l10 5 10-5" /></>,
+  cli: <><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>,
+  forn: <><path d="M3 21h18" /><path d="M5 21V7l7-4 7 4v14" /><path d="M9 21v-6h6v6" /></>,
+  comp: <><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" /><path d="M3 6h18" /><path d="M16 10a4 4 0 0 1-8 0" /></>,
+  fin: <><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2" /><path d="M6 12h.01M18 12h.01" /></>,
   res: <><path d="M3 3v18h18" /><path d="M18 17V9" /><path d="M13 17V5" /><path d="M8 17v-3" /></>,
   eq: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>,
+  pain: <><rect x="3" y="3" width="7" height="9" rx="1" /><rect x="14" y="3" width="7" height="5" rx="1" /><rect x="14" y="12" width="7" height="9" rx="1" /><rect x="3" y="16" width="7" height="5" rx="1" /></>,
 };
 const Ic = ({ k }: { k: keyof typeof P }) => <svg viewBox="0 0 24 24" aria-hidden>{P[k]}</svg>;
+// Fase UX: navegação única, agrupada pelo trabalho (Operação / Gestão / Análise).
+// A Gestão inteira passa a ser alcançável pelo menu principal.
 const LINKS: { sec: string; items: { href: string; label: string; ic: keyof typeof P; exact?: boolean }[] }[] = [
-  { sec: "Vendas", items: [{ href: "/app", label: "Funil", ic: "funil", exact: true }, { href: "/app/projetos", label: "Projetos", ic: "proj" }] },
-  { sec: "Gestão", items: [{ href: "/app/resultados", label: "Resultados", ic: "res" }, { href: "/app/equipe", label: "Equipe", ic: "eq" }] },
+  { sec: "Operação", items: [
+    { href: "/app/hoje", label: "Hoje", ic: "hoje" },
+    { href: "/app", label: "Funil", ic: "funil", exact: true },
+    { href: "/app/projetos", label: "Projetos", ic: "proj" },
+    { href: "/app/projetista", label: "Projetista", ic: "d3" },
+  ] },
+  { sec: "Gestão", items: [
+    { href: "/app/gestao", label: "Painel", ic: "pain", exact: true },
+    { href: "/app/gestao/clientes", label: "Clientes", ic: "cli" },
+    { href: "/app/gestao/fornecedores", label: "Fornecedores", ic: "forn" },
+    { href: "/app/gestao/compras", label: "Compras", ic: "comp" },
+    { href: "/app/gestao/financeiro", label: "Financeiro", ic: "fin" },
+  ] },
+  { sec: "Análise", items: [
+    { href: "/app/resultados", label: "Resultados", ic: "res" },
+    { href: "/app/equipe", label: "Equipe", ic: "eq" },
+  ] },
 ];
+
+function SearchBox({ org }: { org?: string }) {
+  const [q, setQ] = useState(""); const [res, setRes] = useState<{ label: string; sub: string; href: string }[]>([]);
+  const [open, setOpen] = useState(false); const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (timer.current) clearTimeout(timer.current);
+    const t = q.trim();
+    if (t.length < 2 || !org) { setRes([]); return; }
+    timer.current = setTimeout(async () => {
+      const like = `%${t}%`;
+      const [c, p, s] = await Promise.all([
+        db().from("contacts").select("id,name").eq("org_id", org).ilike("name", like).limit(4),
+        db().from("projects").select("id,title,contacts(name)").eq("org_id", org).ilike("title", like).limit(4),
+        db().from("suppliers").select("id,name").eq("org_id", org).ilike("name", like).limit(4),
+      ]);
+      setRes([
+        ...(c.data ?? []).map((x: any) => ({ label: x.name, sub: "Cliente", href: `/app/gestao/clientes/${x.id}` })),
+        ...(p.data ?? []).map((x: any) => ({ label: x.title, sub: `Projeto · ${x.contacts?.name ?? ""}`, href: `/app/projetos/${x.id}` })),
+        ...(s.data ?? []).map((x: any) => ({ label: x.name, sub: "Fornecedor", href: `/app/gestao/fornecedores/${x.id}` })),
+      ]);
+      setOpen(true);
+    }, 300);
+    return () => { if (timer.current) clearTimeout(timer.current); };
+  }, [q, org]);
+  return <div className="search">
+    <input placeholder="Buscar cliente, projeto, fornecedor…" value={q} onChange={e => setQ(e.target.value)}
+      onFocus={() => res.length && setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} aria-label="Busca global" />
+    {open && res.length > 0 && <ul>{res.map(r => <li key={r.href}><Link href={r.href} onClick={() => { setOpen(false); setQ(""); }}>
+      <span>{r.label}</span><span className="m">{r.sub}</span></Link></li>)}</ul>}
+    {open && q.trim().length >= 2 && !res.length && <ul><li><span className="m" style={{ padding: "9px 10px", display: "block" }}>Nada encontrado para “{q.trim()}”.</span></li></ul>}
+  </div>;
+}
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const r = useRouter(); const path = usePathname();
   const [st, setSt] = useState<{ org?: string; role?: string; orgName?: string }>({}); const [email, setEmail] = useState("");
-  const [ready, setReady] = useState(false); const [err, setErr] = useState(""); const [open, setOpen] = useState(false);
+  const [ready, setReady] = useState(false); const [err, setErr] = useState("");
   const [name, setName] = useState(""); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
@@ -36,7 +93,6 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     setErr(""); setSt(x ? { org: x.org_id, role: x.role, orgName: x.orgs?.name } : {}); setReady(true);
   }, [r]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setOpen(false); }, [path]);
 
   async function createOrg() {
     if (busy || name.trim().length < 2) return;
@@ -49,7 +105,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   }
   const out = async () => { await db().auth.signOut(); r.replace("/login"); };
 
-  if (!ready) return <div className="center"><span className="m">Carregando…</span></div>;
+  if (!ready) return <div className="center"><div className="skel-wrap" style={{ width: 320 }}><div className="skel" style={{ height: 26 }} /><div className="skel" /><div className="skel" style={{ width: "70%" }} /></div></div>;
   if (err) return <div className="center"><div className="card"><h2>Não foi possível carregar sua empresa</h2>
     <p className="err">{err}</p>
     {/permission denied/i.test(err) && <p className="m">O banco ainda não liberou as tabelas para o app. No Supabase, abra o SQL Editor e rode o arquivo <b>supabase/migrations/0006_grants.sql</b>, depois recarregue.</p>}
@@ -62,19 +118,22 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   const on = (h: string, ex?: boolean) => ex ? path === h : path.startsWith(h);
   return <OrgCtx.Provider value={{ ...st, email, ready: true, reload: load }}>
-    <div className="shell">
-      <aside className={"side" + (open ? " open" : "")}>
-        <div className="brand">{BRAND}</div>
-        <nav className="nav">{LINKS.map(g => <div key={g.sec}><div className="sec">{g.sec}</div>
-          {g.items.map(i => <Link key={i.href} href={i.href} className={on(i.href, i.exact) ? "on" : ""}><Ic k={i.ic} />{i.label}</Link>)}</div>)}</nav>
-        <div className="who"><div className="av">{(st.orgName ?? email)[0]?.toUpperCase()}</div>
-          <div><b>{st.orgName}</b><span>{email}</span></div>
-          <button className="s" onClick={out} title="Sair" aria-label="Sair"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /></svg></button></div>
-      </aside>
-      <div className="main">
-        <div className="top"><div className="brand">{BRAND}</div><button className="s" onClick={() => setOpen(!open)} aria-label="Menu">Menu</button></div>
-        {children}
+    <ToastProvider>
+      <div className="shell">
+        <aside className="side">
+          <div className="brand">{BRAND}</div>
+          <nav className="nav" aria-label="Menu principal">{LINKS.map(g => <div key={g.sec}><div className="sec">{g.sec}</div>
+            {g.items.map(i => <Link key={i.href} href={i.href} className={on(i.href, i.exact) ? "on" : ""}><Ic k={i.ic} />{i.label}</Link>)}</div>)}</nav>
+          <div className="who"><div className="av">{(st.orgName ?? email)[0]?.toUpperCase()}</div>
+            <div><b>{st.orgName}</b><span>{email}</span></div>
+            <button className="s" onClick={out} title="Sair" aria-label="Sair"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /></svg></button></div>
+        </aside>
+        <div className="main">
+          <div className="topbar"><span className="crumb">Plana</span><SearchBox org={st.org} /></div>
+          {children}
+        </div>
       </div>
-    </div>
+    </ToastProvider>
   </OrgCtx.Provider>;
 }
+export { useToast };

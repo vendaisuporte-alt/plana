@@ -24,6 +24,15 @@ Tudo em `/app/gestao`.
 - 🟡 **Financeiro**: fluxo unificado (recebimentos de projetos + compras + lançamentos avulsos); receitas e despesas avulsas com categorias, recorrência (N meses), forma de pagamento e vínculo com projeto/cliente/fornecedor; filtros de período, tipo e situação; baixa e estorno; "para onde vai o dinheiro"; **rentabilidade por projeto**; exportação CSV
 - 🟡 Segurança: lançamentos financeiros só visíveis ao dono (no banco); vendedor acessa apenas Clientes
 
+## Fase UX: Interface e usabilidade (🟡 esta entrega)
+Reformulação aprovada pelo usuário (protótipo "Nova interface Plana"): a plataforma funcionava, mas era confusa — menus duplicados, rolagem única com tudo empilhado, cadastros acima das listas, tabelas densas e `alert()` nativo. Mesmas rotas, mesmos dados, mesmas regras de etapa e de cálculo; só a forma de usar muda.
+1. 🟡 **Navegação única**: um só menu lateral, agrupado em Operação (Hoje, Funil, Projetos, Projetista), Gestão (Painel, Clientes, Fornecedores, Compras, Financeiro) e Análise (Resultados, Equipe); `GestaoTabs` fica só com as abas da Gestão; `Nav.tsx` desativado; `useGestaoOrg` reaproveita a organização já resolvida pelo layout
+2. 🟡 **Tela Hoje** (`/app/hoje`): o que pede atenção (vencidos, entregas atrasadas), próximos passos por projeto, agenda do dia e resumo do funil — tudo com dados reais do Supabase
+3. 🟡 **Projeto em abas guiadas pela etapa**: stepper das 7 etapas, cartão de próximo passo e abas (Visão geral, Orçamento, Visita técnica, Contrato e pagamentos, Produção, Financeiro); Contrato e Produção mostram um aviso explicativo até a etapa liberar
+4. 🟡 **Cadastros em drawer**: Novo cliente/fornecedor/compra/lançamento/convite em painel lateral, com campos essenciais; lista e busca passam a ser o conteúdo principal da página
+5. 🟡 **Deduplicação**: Compras, Financeiro e Cliente têm um lugar cada — sem duplicar o que já existe no projeto; busca global (cliente, projeto, fornecedor) no topo do app
+6. 🟡 **Design system mínimo e mobile de obra**: tokens em `globals.css` (cor de destaque, radius, sombras), componentes `Toast`/`Drawer`/`Skeleton`, toast no lugar de `alert()` para sucesso, skeleton no lugar de "Carregando…", tabelas densas virando cards no celular e menu lateral adaptado
+
 ## Fase 2: Projetista e renderização (🔜 próximo)
 Pedido: escolher cores, simular a peça no ambiente do cliente, várias peças por projeto, ferramentas estilo SketchUp.
 Hoje `designs.project_id` é **UNIQUE** (um desenho por projeto). Isto precisa mudar primeiro.
@@ -71,4 +80,4 @@ Hoje `designs.project_id` é **UNIQUE** (um desenho por projeto). Isto precisa m
 4. Ativar "Leaked password protection" no Supabase (Authentication)
 5. Recriar `CF_API_TOKEN` na Vercel como variável **Sensitive** e marcar as variáveis também para Preview
 6. Indicadores da Fase 1 são calculados no navegador: com milhares de registros, mover para funções/views SQL
-7. Duas versões de `useOrg` e do menu (`Nav`) convivem; unificar e incluir o link "Gestão" no menu principal
+7. ✅ Duas versões de `useOrg` e do menu (`Nav`) convivem; unificar e incluir o link "Gestão" no menu principal — resolvido na Fase UX (menu único em `src/app/app/layout.tsx`, `GestaoTabs` só com as abas da Gestão, `Nav.tsx` desativado, `useGestaoOrg` delega para o `OrgCtx`)
