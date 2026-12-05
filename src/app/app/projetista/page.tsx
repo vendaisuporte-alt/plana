@@ -408,7 +408,7 @@ export default function Projetista() {
     </div>}
     {PROJETISTA_PAUSADO && pid && <div className="card">
       <div className="lbl">Importar projeto</div>
-      <p className="m">Suba o arquivo do projeto feito em Promob, SketchUp ou outra ferramenta (o arquivo fica guardado e ligado a este projeto).</p>
+      <p className="m">Suba o arquivo do projeto feito em Promob, SketchUp ou outra ferramenta (o arquivo fica guardado e ligado a este projeto). Para o sistema ler as peças e calcular o custo, abra a aba <b>Importar projeto</b> dentro do projeto.</p>
       <label className="btn s" style={{ cursor: "pointer" }}>{importing ? "Enviando…" : "Enviar arquivo do projeto"}<input type="file" style={{ display: "none" }} disabled={importing} onChange={e => { const f = e.target.files?.[0]; if (f) uploadImport(f); e.target.value = ""; }} /></label>
       {imports.length > 0 && <div style={{ marginTop: 12 }}>{imports.map((x: any) => <p key={x.id} className="m" style={{ margin: "4px 0" }}><b>{x.filename}</b> · {new Date(x.created_at).toLocaleDateString("pt-BR")}</p>)}</div>}
     </div>}
