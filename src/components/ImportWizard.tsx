@@ -6,6 +6,8 @@ import { brl, DEFAULT_PARAMS } from "@/lib/pricing";
 import { round2 } from "@/lib/gestao";
 import { suggestMatches, normName } from "@/lib/import/match";
 import { computeCost, priceFromCost, avgPrice, type MaterialInfo } from "@/lib/import/cost";
+import { conferirAlertas } from "@/lib/alertas";
+import { AlertasLista } from "./Alertas";
 
 // Etapa de importação do projeto, em 4 passos claros:
 // 1. subir o arquivo → 2. ver o que o sistema entendeu → 3. conciliar os
@@ -30,12 +32,18 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
   const [labor, setLabor] = useState("");
   const [result, setResult] = useState<any>(null);
   const [quoteDone, setQuoteDone] = useState(false); const [shopDone, setShopDone] = useState(false);
+  // Alertas inteligentes na prévia: largura da parede por ambiente (informada
+  // na tela do Projetista, em designs.data.paredes) e última proposta (teto do custo).
+  const [paredes, setParedes] = useState<Record<string, number>>({});
+  const [lastQuote, setLastQuote] = useState<number | null>(null);
 
   useEffect(() => {
     db().from("materials").select("id,name,type,unit,thickness_mm").eq("org_id", org).eq("active", true).order("name").then(r => setMats(r.data ?? []));
     db().from("material_prices").select("material_id,price,unit,suppliers(name)").eq("org_id", org).then(r => setPrices(r.data ?? []));
     db().from("suppliers").select("id,name").eq("org_id", org).order("name").then(r => setSups(r.data ?? []));
     db().from("material_mappings").select("imported_name,material_id").eq("org_id", org).then(r => setSaved(Object.fromEntries((r.data ?? []).map((x: any) => [x.imported_name, x.material_id]))));
+    db().from("designs").select("data").eq("project_id", projectId).maybeSingle().then(r => setParedes(((r.data?.data as { paredes?: Record<string, number> } | null)?.paredes ?? {}) as Record<string, number>));
+    db().from("quotes").select("total").eq("project_id", projectId).order("version", { ascending: false }).limit(1).then(r => setLastQuote(r.data?.[0]?.total != null ? Number(r.data[0].total) : null));
   }, [org]);
 
   const infos: MaterialInfo[] = useMemo(() => mats.map((m: any) => ({
@@ -58,6 +66,17 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     const edgePrice = fita ? avgPrice(fita.prices, "m") : null;
     return computeCost(parts as any, infos, { edgePricePerM: edgePrice });
   }, [prev, map, infos]);
+
+  // Alertas inteligentes sobre as peças deste arquivo (ainda na prévia, antes
+  // de confirmar). O ambiente vem do arquivo quando ele informa; sem ele, o
+  // alerta usa o ambiente padrão e a parede é conferida quando informada na
+  // tela do Projetista. O teto do custo é a última proposta do projeto.
+  const alertasPrev = useMemo(() => {
+    if (!prev) return [];
+    const parts = prev.parts.map((p: any) => ({ name: p.name, module: p.module ?? null, material: p.material ?? null, thickness_mm: p.thickness_mm ?? null, length_mm: p.length_mm, width_mm: p.width_mm, qty: p.qty, ambiente: p.ambiente ?? p.raw?.ambiente ?? undefined }));
+    const preco = costPreview ? priceFromCost(costPreview.totalCost + (Number(labor) || 0), DEFAULT_PARAMS)?.price ?? null : null;
+    return conferirAlertas({ parts, paredesMm: paredes, precoFinal: preco, orcamento: lastQuote, materiais: mats.map((m: any) => ({ name: m.name, thickness_mm: m.thickness_mm ?? null })) });
+  }, [prev, costPreview, labor, paredes, lastQuote, mats]);
 
   async function callImport(dry: boolean, extra?: Record<string, string>) {
     const fd = new FormData(); fd.set("file", file!); fd.set("org_id", org); fd.set("project_id", projectId);
@@ -137,6 +156,11 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
       <p><b>{prev.parts.length} peças</b> · {prev.sheets} chapas · aproveitamento {(prev.utilization * 100).toFixed(0)}%
         {prev.oversize.length ? <span className="m"> · {prev.oversize.length} peça(s) maior(es) que a chapa</span> : null}</p>
       {prev.warnings.map((w, i) => <p key={i} className="m">⚠ {w}</p>)}
+      <div style={{ marginTop: 12 }}>
+        <div className="lbl">Alertas inteligentes</div>
+        <p className="m">Conferência das peças deste arquivo — o alerta diz quanto falta. A largura da parede é informada na tela do Projetista (Custos do projeto).</p>
+        <AlertasLista alertas={alertasPrev} />
+      </div>
       <div className="sc"><table><tbody>
         <tr><th>Peça</th><th>Material</th><th>Medidas</th><th>Qtd</th></tr>
         {prev.parts.slice(0, 12).map((p: any, i: number) => <tr key={i}><td>{p.name}</td><td>{p.material ?? "—"}</td><td>{p.length_mm} × {p.width_mm}{p.thickness_mm ? ` × ${p.thickness_mm}` : ""} mm</td><td>{p.qty}</td></tr>)}
