@@ -69,6 +69,17 @@ function parseVisaoJson(raw: string): NfParsed {
 }
 
 export async function POST(req: NextRequest) {
+  // Qualquer erro inesperado vira JSON — nunca página HTML: o frontend faz
+  // res.json() e um 500 em HTML virava "Unexpected token '<'" na tela.
+  try {
+    return await lerNf(req);
+  } catch (e) {
+    console.error("[/api/nf/ler]", e);
+    return NextResponse.json({ error: `Falha ao ler a NF: ${e instanceof Error ? e.message : String(e)}` }, { status: 500 });
+  }
+}
+
+async function lerNf(req: NextRequest) {
   const sb = userClient(req);
   if (!sb) return NextResponse.json({ error: "não autenticado" }, { status: 401 });
   const f = await req.formData().catch(() => null);
