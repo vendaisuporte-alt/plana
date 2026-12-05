@@ -37,6 +37,7 @@ const LINKS: { sec: string; items: { href: string; label: string; ic: keyof type
     { href: "/app/gestao", label: "Painel", ic: "pain", exact: true },
     { href: "/app/gestao/clientes", label: "Clientes", ic: "cli" },
     { href: "/app/gestao/fornecedores", label: "Fornecedores", ic: "forn" },
+    { href: "/app/gestao/materiais", label: "Materiais", ic: "comp" },
     { href: "/app/gestao/compras", label: "Compras", ic: "comp" },
     { href: "/app/gestao/financeiro", label: "Financeiro", ic: "fin" },
   ] },

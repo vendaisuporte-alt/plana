@@ -1,0 +1,193 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
+import { db, bearer } from "@/lib/browser";
+import { useToast } from "./ui";
+import { brl, DEFAULT_PARAMS } from "@/lib/pricing";
+import { suggestMatches, normName } from "@/lib/import/match";
+import { computeCost, priceFromCost, avgPrice, type MaterialInfo } from "@/lib/import/cost";
+
+// Etapa de importação do projeto, em 4 passos claros:
+// 1. subir o arquivo → 2. ver o que o sistema entendeu → 3. conciliar os
+// materiais com o cadastro → 4. confirmar e ver o resultado (peças,
+// necessidade de material, custo com preços reais, plano de corte).
+// O arquivo nativo (.promob/.skp) é fechado: entra só como anexo, com a
+// orientação de exportar o XML (Promob) ou o CSV (OpenCutList/SketchUp).
+type Prev = {
+  kind: string; source: string; parts: any[]; materials: { name: string; thicknessMm?: number }[];
+  warnings: string[]; sheets: number; utilization: number; oversize: string[];
+};
+
+export default function ImportWizard({ org, projectId }: { org: string; projectId: string }) {
+  const toast = useToast();
+  const [file, setFile] = useState<File | null>(null);
+  const [src, setSrc] = useState("promob"); const [unit, setUnit] = useState("mm");
+  const [prev, setPrev] = useState<Prev | null>(null); const [busy, setBusy] = useState(false);
+  const [mats, setMats] = useState<any[]>([]); const [prices, setPrices] = useState<any[]>([]);
+  const [sups, setSups] = useState<any[]>([]); const [saved, setSaved] = useState<Record<string, string>>({});
+  const [map, setMap] = useState<Record<string, string>>({});
+  const [novo, setNovo] = useState<Record<string, { type: string; thickness_mm: string }>>({});
+  const [labor, setLabor] = useState("");
+  const [result, setResult] = useState<any>(null);
+  const [quoteDone, setQuoteDone] = useState(false); const [shopDone, setShopDone] = useState(false);
+
+  useEffect(() => {
+    db().from("materials").select("id,name,type,unit,thickness_mm").eq("org_id", org).eq("active", true).order("name").then(r => setMats(r.data ?? []));
+    db().from("material_prices").select("material_id,price,unit,suppliers(name)").eq("org_id", org).then(r => setPrices(r.data ?? []));
+    db().from("suppliers").select("id,name").eq("org_id", org).order("name").then(r => setSups(r.data ?? []));
+    db().from("material_mappings").select("imported_name,material_id").eq("org_id", org).then(r => setSaved(Object.fromEntries((r.data ?? []).map((x: any) => [x.imported_name, x.material_id]))));
+  }, [org]);
+
+  const infos: MaterialInfo[] = useMemo(() => mats.map((m: any) => ({
+    id: m.id, name: m.name, type: m.type, unit: m.unit, thickness_mm: m.thickness_mm,
+    prices: prices.filter((p: any) => p.material_id === m.id).map((p: any) => ({ price: Number(p.price), unit: p.unit, supplierName: p.suppliers?.name ?? null })),
+  })), [mats, prices]);
+
+  const suggestions = useMemo(() => prev ? suggestMatches(prev.materials, mats, saved) : {}, [prev, mats, saved]);
+  useEffect(() => {
+    if (!prev) return;
+    const m: Record<string, string> = {};
+    for (const im of prev.materials) { const s = suggestions[im.name]; if (s?.materialId) m[im.name] = s.materialId; }
+    setMap(m); setNovo({}); setResult(null); setQuoteDone(false); setShopDone(false);
+  }, [prev]);
+
+  const costPreview = useMemo(() => {
+    if (!prev) return null;
+    const parts = prev.parts.map(p => ({ ...p, material_id: map[p.material ?? ""] || null }));
+    const fita = infos.find(m => m.type === "fita");
+    const edgePrice = fita ? avgPrice(fita.prices, "m") : null;
+    return computeCost(parts as any, infos, { edgePricePerM: edgePrice });
+  }, [prev, map, infos]);
+
+  async function callImport(dry: boolean, extra?: Record<string, string>) {
+    const fd = new FormData(); fd.set("file", file!); fd.set("org_id", org); fd.set("project_id", projectId);
+    fd.set("source", src); fd.set("unit", unit); if (dry) fd.set("dry", "1");
+    for (const [k, v] of Object.entries(extra ?? {})) fd.set(k, v);
+    const r = await fetch("/api/import", { method: "POST", headers: { Authorization: `Bearer ${await bearer()}` }, body: fd });
+    return r.json();
+  }
+  async function preview() {
+    if (!file) return; setBusy(true); setPrev(null); setResult(null);
+    const r = await callImport(true);
+    setBusy(false);
+    if (r.error) return toast(r.error, "err");
+    if (r.anexo) { toast(r.hint ?? "Arquivo anexado ao projeto."); return; }
+    setPrev(r);
+  }
+  async function confirm() {
+    if (!prev) return;
+    const missing = prev.materials.filter(m => !map[m.name]);
+    if (missing.length) return toast(`Falta conciliar: ${missing.map(m => m.name).join(", ")}`, "err");
+    setBusy(true);
+    const newMaterials = prev.materials.filter(m => map[m.name] === "novo").map(m => ({ name: m.name, type: novo[m.name]?.type ?? "chapa", thickness_mm: novo[m.name]?.thickness_mm ? Number(novo[m.name].thickness_mm) : m.thicknessMm ?? null }));
+    const r = await callImport(false, { mappings: JSON.stringify(map), newMaterials: JSON.stringify(newMaterials) });
+    setBusy(false);
+    if (r.error) return toast(r.error, "err");
+    setResult(r); toast("Importação confirmada");
+  }
+  async function suggestWithAI() {
+    if (!prev) return; setBusy(true);
+    try {
+      const r = await fetch("/api/ai/mapear-materiais", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${await bearer()}` }, body: JSON.stringify({ nomes: prev.materials.map(m => m.name), materiais: mats.map((m: any) => ({ id: m.id, name: m.name, type: m.type, thickness_mm: m.thickness_mm })) }) });
+      const j = await r.json(); setBusy(false);
+      if (j.error) return toast(j.error, "err");
+      const m = { ...map }; let n = 0;
+      for (const s of j.sugestoes ?? []) if (s.material_id && !m[s.nome]) { m[s.nome] = s.material_id; n++; }
+      setMap(m); toast(n ? `${n} sugestão(ões) da IA aplicadas` : "A IA não encontrou correspondentes");
+    } catch (e) { setBusy(false); toast("Falha ao chamar a IA: " + String(e), "err"); }
+  }
+  async function generateQuote() {
+    if (!result?.cost) return;
+    const pr = DEFAULT_PARAMS;
+    const cost = result.cost.totalCost + (Number(labor) || 0);
+    const q = priceFromCost(cost, pr);
+    if (!q) return toast("Os percentuais somam mais de 95%.", "err");
+    const v = (await db().from("quotes").select("version").eq("project_id", projectId).order("version", { ascending: false }).limit(1)).data?.[0]?.version ?? 0;
+    const r = await db().from("quotes").insert({ org_id: org, project_id: projectId, version: v + 1, status: "enviada", total: q.price, margin_pct: pr.mg, data: { import_id: result.import_id, rooms: [], params: pr, rows: [], cost: result.cost, labor: Number(labor) || 0 } }).select("share_token").single();
+    if (r.error) return toast(r.error.message, "err");
+    await db().from("projects").update({ value: q.price }).eq("id", projectId);
+    setQuoteDone(true); toast(`Proposta v${v + 1} gerada: ${brl(q.price)}`);
+  }
+  async function generateShopping() {
+    if (!result?.cost) return;
+    const rows = result.cost.groups.filter((g: any) => g.materialId && g.cost > 0).map((g: any) => ({
+      org_id: org, project_id: projectId, import_id: result.import_id, item: g.materialName,
+      supplier_id: sups.find(s => s.name === g.supplierName)?.id ?? null,
+      qtd: g.type === "chapa" ? g.sheets : g.qty, unidade: g.type === "chapa" ? "chapa" : "un",
+      custo: g.cost, status: "a_comprar",
+    }));
+    if (!rows.length) return toast("Nada para comprar: nenhum material com preço.", "err");
+    const r = await db().from("purchase_orders").insert(rows);
+    if (r.error) return toast(r.error.message, "err");
+    setShopDone(true); toast(`${rows.length} item(ns) criados na lista de compras`);
+  }
+
+  return <div>
+    {/* Passo 1 — subir o arquivo */}
+    <h3>1 · Suba o arquivo do projeto</h3>
+    <p className="m">XML do orçamento do Promob (Orçamento → Enviar Para → Arquivo XML) ou CSV da lista de peças do SketchUp (OpenCutList → Export). O arquivo .promob ou .skp é fechado — entra só como anexo, e a tela orienta como exportar o arquivo legível.</p>
+    <div className="g"><input type="file" accept=".xml,.csv,.txt,.promob,.skp,.skb" onChange={e => { setFile(e.target.files?.[0] ?? null); setPrev(null); setResult(null); }} />
+      <select value={src} onChange={e => setSrc(e.target.value)}>{["promob", "mobuss", "sketchup", "generic"].map(s => <option key={s}>{s}</option>)}</select>
+      <select value={unit} onChange={e => setUnit(e.target.value)}>{["mm", "cm", "m", "in"].map(s => <option key={s}>{s}</option>)}</select>
+      <button disabled={!file || busy} onClick={preview}>{busy ? "Lendo…" : "Ler arquivo"}</button></div>
+
+    {/* Passo 2 — prévia do que foi entendido */}
+    {prev && <div>
+      <h3 style={{ marginTop: 16 }}>2 · O que o sistema entendeu</h3>
+      <p><b>{prev.parts.length} peças</b> · {prev.sheets} chapas · aproveitamento {(prev.utilization * 100).toFixed(0)}%
+        {prev.oversize.length ? <span className="m"> · {prev.oversize.length} peça(s) maior(es) que a chapa</span> : null}</p>
+      {prev.warnings.map((w, i) => <p key={i} className="m">⚠ {w}</p>)}
+      <div className="sc"><table><tbody>
+        <tr><th>Peça</th><th>Material</th><th>Medidas</th><th>Qtd</th></tr>
+        {prev.parts.slice(0, 12).map((p: any, i: number) => <tr key={i}><td>{p.name}</td><td>{p.material ?? "—"}</td><td>{p.length_mm} × {p.width_mm}{p.thickness_mm ? ` × ${p.thickness_mm}` : ""} mm</td><td>{p.qty}</td></tr>)}
+        {prev.parts.length > 12 && <tr><td colSpan={4} className="m">…e mais {prev.parts.length - 12} peças</td></tr>}
+      </tbody></table></div>
+
+      {/* Passo 3 — conciliação */}
+      <h3 style={{ marginTop: 16 }}>3 · Concilie os materiais com o cadastro</h3>
+      <p className="m">Cada material do arquivo precisa casar com um material cadastrado (é dele que vem o preço real). Sugestão automática já vem preenchida; corrija onde estiver errado. O mapeamento fica guardado para as próximas importações.</p>
+      <p><button className="s" disabled={busy} onClick={suggestWithAI}>Sugerir com IA (Groq)</button></p>
+      <div className="sc"><table><tbody>
+        <tr><th>Material no arquivo</th><th>Material cadastrado</th><th>Sugestão</th></tr>
+        {prev.materials.map(m => {
+          const s = suggestions[m.name];
+          return <tr key={m.name}>
+            <td><b>{m.name}</b>{m.thicknessMm ? <span className="m"> · {m.thicknessMm}mm</span> : null}</td>
+            <td><select value={map[m.name] ?? ""} onChange={e => setMap({ ...map, [m.name]: e.target.value })}>
+              <option value="">Escolher…</option>
+              {mats.map((x: any) => <option key={x.id} value={x.id}>{x.name}{x.thickness_mm ? ` · ${x.thickness_mm}mm` : ""}</option>)}
+              <option value="novo">+ Criar material novo</option>
+            </select>
+            {map[m.name] === "novo" && <span className="m"> <select value={novo[m.name]?.type ?? "chapa"} onChange={e => setNovo({ ...novo, [m.name]: { type: e.target.value, thickness_mm: novo[m.name]?.thickness_mm ?? String(m.thicknessMm ?? "") } })}>
+              {["chapa", "ferragem", "fita", "outros"].map(t => <option key={t}>{t}</option>)}
+            </select></span>}</td>
+            <td className="m">{s ? (s.auto ? `✓ ${s.reason}` : `~ ${s.reason}`) : "—"}</td>
+          </tr>;
+        })}
+      </tbody></table></div>
+      {costPreview && <p><b>Custo estimado: {brl(costPreview.totalCost)}</b> <span className="m">(material {brl(costPreview.materialCost)}{costPreview.edgeCost ? ` + fita ${brl(costPreview.edgeCost)}` : ""}{costPreview.unpriced.length ? ` · sem preço: ${costPreview.unpriced.join(", ")}` : ""})</span></p>}
+      <div className="g" style={{ gridTemplateColumns: "1fr auto" }}>
+        <label className="m">Mão de obra do projeto (R$)<input value={labor} onChange={e => setLabor(e.target.value)} placeholder="0" /></label>
+        <button disabled={busy} onClick={confirm}>{busy ? "Confirmando…" : "4 · Confirmar importação"}</button>
+      </div>
+    </div>}
+
+    {/* Passo 4 — resultado */}
+    {result && result.cost && <div>
+      <h3 style={{ marginTop: 16 }}>Resultado da importação</h3>
+      <div className="sc"><table><tbody>
+        <tr><th>Material</th><th>Chapas</th><th>Área</th><th>Preço médio</th><th>Custo</th></tr>
+        {result.cost.groups.map((g: any, i: number) => <tr key={i}>
+          <td><b>{g.materialName}</b>{g.missingPrice ? <span className="m"> · sem preço</span> : null}{g.supplierName ? <span className="m"> · {g.supplierName}</span> : null}</td>
+          <td>{g.sheets || "—"}</td><td>{g.areaM2} m²</td>
+          <td>{g.unitPrice !== null ? `${brl(g.unitPrice)}/${g.unit}` : "—"}</td>
+          <td>{g.missingPrice ? "—" : brl(g.cost)}</td></tr>)}
+      </tbody></table></div>
+      <p><b>Custo direto: {brl(result.cost.totalCost)}</b> <span className="m">(material {brl(result.cost.materialCost)}{result.cost.edgeCost ? ` + fita ${brl(result.cost.edgeCost)} (estimada, ${result.cost.edgeM} m)` : ""}{result.cost.hardwareCost ? ` + ferragens ${brl(result.cost.hardwareCost)}` : ""} · {result.cost.sheets} chapas, aproveitamento {(result.cost.utilization * 100).toFixed(0)}%)</span></p>
+      {result.cost.unpriced.length ? <p className="m">⚠ Sem preço cadastrado: {result.cost.unpriced.join(", ")} — cadastre o preço em Gestão → Materiais e o custo passa a contar.</p> : null}
+      <p>
+        <button disabled={quoteDone} onClick={generateQuote}>{quoteDone ? "Proposta gerada ✓" : "Gerar proposta a partir da importação"}</button>{" "}
+        <button className="s" disabled={shopDone} onClick={generateShopping}>{shopDone ? "Lista de compras criada ✓" : "Criar lista de compras"}</button>
+      </p>
+    </div>}
+  </div>;
+}

@@ -1,24 +1,79 @@
 import { NextRequest, NextResponse } from "next/server";
 import { userClient } from "@/lib/supabase";
 import { importParts, type Unit } from "@/lib/import";
+import { parsePromobXml, detectImportFile } from "@/lib/import/xml";
+import { normName } from "@/lib/import/match";
+import { computeCost, type MaterialInfo } from "@/lib/import/cost";
 import { plan } from "@/lib/cutting";
 
-// POST multipart: file (CSV), org_id, project_id, source (promob|mobuss|sketchup|generic), unit (mm|cm|m|in), mapping (JSON, opcional), dry=1 (só prévia)
+// POST multipart: file, org_id, project_id, source (promob|mobuss|sketchup|generic), unit, mapping (JSON, opcional), dry=1 (só prévia)
+// Confirmar: mappings (JSON: nome importado -> material_id ou "novo"), newMaterials (JSON: [{name, type, thickness_mm}]), labor (mão de obra em R$), params (JSON {mg,rt,im,vd})
+// O que cada formato vira:
+// - XML do Promob (Orçamento → Enviar Para → Arquivo XML): peças lidas com material, cor, bordas e medidas de corte.
+// - CSV (OpenCutList/SketchUp, Promob, Mobuss): lista de peças, como já existia.
+// - .promob/.skp: arquivo fechado, nenhum sistema lê direto — entra só como anexo, com a orientação de exportar o XML/CSV.
 export async function POST(req: NextRequest) {
   const sb = userClient(req); if (!sb) return NextResponse.json({ error: "não autenticado" }, { status: 401 });
   const f = await req.formData(); const file = f.get("file") as File | null;
   if (!file) return NextResponse.json({ error: "envie o campo file" }, { status: 400 });
   const org_id = String(f.get("org_id")), project_id = String(f.get("project_id"));
+  const text = await file.text();
+  const det = detectImportFile(file.name, text.slice(0, 500));
+
+  // Arquivo nativo (.promob/.skp): só anexo, com a orientação de exportação.
+  if (det.kind === "anexo") {
+    const path = `${org_id}/imports/${project_id}/${Date.now()}-${file.name.replace(/[^\w.]/g, "_")}`;
+    const up = await sb.storage.from("project-files").upload(path, file);
+    if (up.error) return NextResponse.json({ error: up.error.message }, { status: 500 });
+    const imp = await sb.from("imports").insert({ org_id, project_id, source: det.source, filename: file.name, unit: null, rows: 0, warnings: [det.hint ?? ""], kind: "anexo", data: { path } }).select("id").single();
+    if (imp.error) return NextResponse.json({ error: imp.error.message }, { status: 403 });
+    await sb.from("timeline_events").insert({ org_id, project_id, kind: "importacao", title: `Projeto anexado: ${file.name}` });
+    return NextResponse.json({ anexo: true, import_id: imp.data.id, hint: det.hint });
+  }
+
   const mapping = f.get("mapping") ? JSON.parse(String(f.get("mapping"))) : undefined;
-  const r = importParts(await file.text(), { unit: (f.get("unit") as Unit) || "mm", mapping });
-  const cp = plan(r.parts);
-  const summary = { parts: r.parts.length, mapping: r.mapping, warnings: r.warnings, sheets: cp.total, utilization: cp.utilization, oversize: cp.oversize };
-  if (f.get("dry")) return NextResponse.json({ dry: true, ...summary });
-  const imp = await sb.from("imports").insert({ org_id, project_id, source: f.get("source") || "generic", filename: file.name, unit: f.get("unit") || "mm", rows: r.parts.length, warnings: r.warnings }).select("id").single();
+  const parsed = det.kind === "xml"
+    ? parsePromobXml(text)
+    : importParts(text, { unit: (f.get("unit") as Unit) || "mm", mapping });
+  const parts = parsed.parts; const warnings = parsed.warnings;
+  const cp = plan(parts);
+  const importedMaterials = [...new Map(parts.filter(p => p.material).map(p => [p.material!, { name: p.material!, thicknessMm: p.thickness_mm }])).values()];
+  const summary = { parts: parts.length, mapping: (parsed as any).mapping ?? {}, warnings, sheets: cp.total, utilization: cp.utilization, oversize: cp.oversize, materials: importedMaterials };
+  if (f.get("dry")) return NextResponse.json({ dry: true, kind: det.kind, source: det.source, ...summary });
+
+  // Confirmar: cria materiais novos, guarda os mapeamentos e grava as peças
+  // já conciliadas (com material_id e custo unitário da época).
+  const mappings = f.get("mappings") ? JSON.parse(String(f.get("mappings"))) as Record<string, string> : {};
+  const newMaterials = f.get("newMaterials") ? JSON.parse(String(f.get("newMaterials"))) as { name: string; type?: string; thickness_mm?: number }[] : [];
+  const created: Record<string, string> = {};
+  for (const nm of newMaterials) {
+    const ins = await sb.from("materials").insert({ org_id, name: nm.name.trim(), type: nm.type ?? "chapa", unit: nm.type === "ferragem" ? "un" : nm.type === "fita" ? "m" : "chapa", thickness_mm: nm.thickness_mm ?? null }).select("id").single();
+    if (!ins.error && ins.data) created[nm.name] = ins.data.id;
+  }
+  const resolved: Record<string, string> = {};
+  for (const [name, id] of Object.entries(mappings)) resolved[name] = id === "novo" ? (created[name] ?? "") : id;
+  for (const [name, id] of Object.entries(resolved)) {
+    if (!id) continue;
+    await sb.from("material_mappings").upsert({ org_id, imported_name: normName(name), material_id: id, origin: "manual" }, { onConflict: "org_id,imported_name" });
+  }
+  const imp = await sb.from("imports").insert({ org_id, project_id, source: f.get("source") || det.source, filename: file.name, unit: f.get("unit") || "mm", rows: parts.length, warnings, kind: det.kind }).select("id").single();
   if (imp.error) return NextResponse.json({ error: imp.error.message }, { status: 403 });
-  const rows = r.parts.map(p => ({ org_id, project_id, import_id: imp.data.id, ...p }));
+  const rows = parts.map(p => ({ org_id, project_id, import_id: imp.data.id, ...p, material_id: resolved[p.material ?? ""] || null }));
   for (let i = 0; i < rows.length; i += 500) { const e = (await sb.from("parts").insert(rows.slice(i, i + 500))).error; if (e) return NextResponse.json({ error: e.message }, { status: 500 }); }
   await sb.from("cutting_plans").insert({ org_id, project_id, import_id: imp.data.id, sheet_w: cp.W, sheet_h: cp.H, sheets: cp.total, utilization: cp.utilization, data: cp.groups });
-  await sb.from("timeline_events").insert({ org_id, project_id, kind: "pecas_importadas", title: `Lista de peças importada: ${r.parts.length} itens, ${cp.total} chapas`, data: { import_id: imp.data.id } });
-  return NextResponse.json({ import_id: imp.data.id, ...summary });
+
+  // Custo com os preços reais cadastrados (preço por fornecedor / preço médio).
+  const mats = (await sb.from("materials").select("id,name,type,unit,thickness_mm").eq("org_id", org_id).eq("active", true)).data ?? [];
+  const prices = (await sb.from("material_prices").select("material_id,price,unit,suppliers(name)").eq("org_id", org_id)).data ?? [];
+  const infos: MaterialInfo[] = mats.map((m: any) => ({
+    id: m.id, name: m.name, type: m.type, unit: m.unit, thickness_mm: m.thickness_mm,
+    prices: (prices as any[]).filter(p => p.material_id === m.id).map(p => ({ price: Number(p.price), unit: p.unit, supplierName: p.suppliers?.name ?? null })),
+  }));
+  const fita = infos.find(m => m.type === "fita");
+  const edgePrice = fita ? (infos.find(m => m.id === fita.id)?.prices.find(p => p.unit === "m")?.price ?? null) : null;
+  const costParts = parts.map(p => ({ ...p, material_id: resolved[p.material ?? ""] || null }));
+  const cost = computeCost(costParts as any, infos, { edgePricePerM: edgePrice });
+  await sb.from("imports").update({ data: { cost, mappings: resolved } }).eq("id", imp.data.id);
+  await sb.from("timeline_events").insert({ org_id, project_id, kind: "pecas_importadas", title: `Projeto importado: ${parts.length} peças, ${cp.total} chapas, custo ${cost.totalCost.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 })}`, data: { import_id: imp.data.id } });
+  return NextResponse.json({ import_id: imp.data.id, kind: det.kind, ...summary, cost });
 }
