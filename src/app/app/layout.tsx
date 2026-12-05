@@ -6,6 +6,7 @@ import { db } from "@/lib/browser";
 import { DEFAULT_TABLE } from "@/lib/pricing";
 import { BrandLockup, BrandMark, BrandSidebar } from "@/components/Brand";
 import { OrgCtx } from "@/lib/useOrg";
+import { resolveOrg, rememberOrg, type OrgPick } from "@/lib/org";
 import { ToastProvider, useToast } from "@/components/ui";
 
 const P = {
@@ -92,11 +93,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     const { data: s } = await db().auth.getSession();
     if (!s.session) { r.replace("/login"); return; }
     setEmail(s.session.user.email ?? "");
-    const m = await db().from("memberships").select("org_id,role,orgs(name)").eq("user_id", s.session.user.id).limit(1);
-    // Erro de leitura NUNCA vira "criar empresa": mostramos o erro para não duplicar empresas.
-    if (m.error) { setErr(m.error.message); setReady(true); return; }
-    const x: any = m.data?.[0];
-    setErr(""); setSt(x ? { org: x.org_id, role: x.role, orgName: x.orgs?.name } : {}); setReady(true);
+    // Empresa resolvida de forma determinística (src/lib/org.ts): sem
+    // ordem, o limit(1) podia devolver qualquer uma das empresas do usuário
+    // a cada carregamento e as listas mudavam sozinhas.
+    let m: OrgPick | null = null;
+    try { m = await resolveOrg(db(), s.session.user.id); }
+    catch (e: any) { setErr(e?.message ?? String(e)); setReady(true); return; }
+    setErr(""); setSt(m ? { org: m.org, role: m.role, orgName: m.orgName } : {}); setReady(true);
   }, [r]);
   useEffect(() => { load(); }, [load]);
 
@@ -105,6 +108,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     setBusy(true); setMsg("");
     const { data, error } = await db().rpc("create_org", { n: name.trim() });
     if (error) { setBusy(false); return setMsg(error.message); }
+    rememberOrg(data);
     const pt = await db().from("price_tables").insert({ org_id: data, name: "Padrão", data: DEFAULT_TABLE });
     if (pt.error) setMsg(`Empresa criada, mas a tabela de custos não foi salva: ${pt.error.message}`);
     await load(); setBusy(false);

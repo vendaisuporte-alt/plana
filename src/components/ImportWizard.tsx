@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { db, bearer } from "@/lib/browser";
 import { useToast } from "./ui";
 import { brl, DEFAULT_PARAMS } from "@/lib/pricing";
+import { round2 } from "@/lib/gestao";
 import { suggestMatches, normName } from "@/lib/import/match";
 import { computeCost, priceFromCost, avgPrice, type MaterialInfo } from "@/lib/import/cost";
 
@@ -102,9 +103,9 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     const q = priceFromCost(cost, pr);
     if (!q) return toast("Os percentuais somam mais de 95%.", "err");
     const v = (await db().from("quotes").select("version").eq("project_id", projectId).order("version", { ascending: false }).limit(1)).data?.[0]?.version ?? 0;
-    const r = await db().from("quotes").insert({ org_id: org, project_id: projectId, version: v + 1, status: "enviada", total: q.price, margin_pct: pr.mg, data: { import_id: result.import_id, rooms: [], params: pr, rows: [], cost: result.cost, labor: Number(labor) || 0 } }).select("share_token").single();
+    const r = await db().from("quotes").insert({ org_id: org, project_id: projectId, version: v + 1, status: "enviada", total: round2(q.price), margin_pct: pr.mg, data: { import_id: result.import_id, rooms: [], params: pr, rows: [], cost: result.cost, labor: Number(labor) || 0 } }).select("share_token").single();
     if (r.error) return toast(r.error.message, "err");
-    await db().from("projects").update({ value: q.price }).eq("id", projectId);
+    await db().from("projects").update({ value: round2(q.price) }).eq("id", projectId);
     setQuoteDone(true); toast(`Proposta v${v + 1} gerada: ${brl(q.price)}`);
   }
   async function generateShopping() {

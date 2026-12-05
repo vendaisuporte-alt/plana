@@ -6,6 +6,7 @@ import { db, bearer } from "@/lib/browser";
 import { useOrg } from "@/lib/useOrg";
 import { useToast } from "@/components/ui";
 import { brl } from "@/lib/pricing";
+import { round2 } from "@/lib/gestao";
 import { plan as cutPlan } from "@/lib/cutting";
 
 // Projetista como cérebro do projeto: o 3D (public/projetista.html, em iframe)
@@ -244,9 +245,9 @@ export default function Projetista() {
         const q = d.summary?.quote; if (!q || !Number.isFinite(q.total)) return say("Preço inválido: confira os percentuais.");
         const er = await saveDesign(d.design); if (er) return say(er);
         const v = (await db().from("quotes").select("version").eq("project_id", pid).order("version", { ascending: false }).limit(1)).data?.[0]?.version ?? 0;
-        const r = await db().from("quotes").insert({ org_id: org, project_id: pid, version: v + 1, status: "enviada", total: q.total, margin_pct: q.params.mg, data: { rooms: [], params: { ...q.params, dias: 45 }, rows: q.rows, origem: "projetista" } });
+        const r = await db().from("quotes").insert({ org_id: org, project_id: pid, version: v + 1, status: "enviada", total: round2(q.total), margin_pct: q.params.mg, data: { rooms: [], params: { ...q.params, dias: 45 }, rows: q.rows, origem: "projetista" } });
         if (r.error) return say(r.error.message);
-        await db().from("projects").update({ value: q.total }).eq("id", pid); await ev("orcamento", `Proposta v${v + 1} gerada pelo projetista 3D`);
+        await db().from("projects").update({ value: round2(q.total) }).eq("id", pid); await ev("orcamento", `Proposta v${v + 1} gerada pelo projetista 3D`);
         say(`Proposta v${v + 1} criada. Abra o projeto no funil, aba Orçamento, para copiar o link do cliente (prazo padrão de 45 dias úteis).`);
         loadPanel(); return;
       }

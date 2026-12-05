@@ -5,6 +5,7 @@ import { Visita, Aditivos } from "./Extras";
 import { Contrato, Compras, Producao } from "./Gestao";
 import { Rentabilidade } from "./Rent";
 import { Room, Table, Params, DEFAULT_TABLE, DEFAULT_PARAMS, calc, brl, STAGES } from "@/lib/pricing";
+import { round2 } from "@/lib/gestao";
 import { useToast, DecimalInput } from "./ui";
 import ImportWizard from "./ImportWizard";
 
@@ -51,9 +52,9 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
   async function saveQuote() {
     if (!c) return toast("Os percentuais somam mais de 95%.", "err");
     const v = (await db().from("quotes").select("version").eq("project_id", p.id).order("version", { ascending: false }).limit(1)).data?.[0]?.version ?? 0;
-    const r = await db().from("quotes").insert({ org_id: org, project_id: p.id, version: v + 1, status: "enviada", total: c.price, margin_pct: pr.mg, data: { rooms, params: pr, rows: c.rows } }).select("share_token").single();
+    const r = await db().from("quotes").insert({ org_id: org, project_id: p.id, version: v + 1, status: "enviada", total: round2(c.price), margin_pct: pr.mg, data: { rooms, params: pr, rows: c.rows } }).select("share_token").single();
     if (r.error) return toast(r.error.message, "err");
-    setLink(`${location.origin}/p/${r.data.share_token}`); await db().from("projects").update({ value: c.price }).eq("id", p.id);
+    setLink(`${location.origin}/p/${r.data.share_token}`); await db().from("projects").update({ value: round2(c.price) }).eq("id", p.id);
     await ev("orcamento", `Proposta v${v + 1} gerada: ${brl(c.price)}`); loadTl(); onSaved(); toast(`Proposta v${v + 1} gerada: ${brl(c.price)}`);
   }
   async function saveTable() { const r = tid ? await db().from("price_tables").update({ data: t }).eq("id", tid) : await db().from("price_tables").insert({ org_id: org, name: "Padrão", data: t }); toast(r.error ? r.error.message : "Tabela salva", r.error ? "err" : "ok"); }

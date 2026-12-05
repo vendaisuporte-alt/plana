@@ -19,6 +19,11 @@ export const dataBR = (d?: string | null) => (d ? d.slice(0, 10).split("-").reve
 export const diasEntre = (a: string, b: string) => Math.round((new Date(b.slice(0, 10) + "T12:00:00").getTime() - new Date(a.slice(0, 10) + "T12:00:00").getTime()) / 86400000);
 export const pct = (n: number) => `${(n * 100).toFixed(0)}%`;
 export const brl2 = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+// Arredonda dinheiro para 2 casas antes de gravar: a calculadora gera
+// floats longos (ex.: 26854.545454545452) e o valor gravado no projeto
+// chegava com muitas casas — o total da ficha do cliente exibia
+// "R$ 26.854,545" e o Funil arredondava diferente do detalhe.
+export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 // Alias canônico de formatação de moeda (mesmo formato de pricing.brl).
 // As páginas da Gestão importavam `brl` daqui e ele não existia — o valor
 // chegava como undefined e `brl(...)` quebrava a renderização (Compras e

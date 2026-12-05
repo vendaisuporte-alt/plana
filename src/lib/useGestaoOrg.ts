@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { db } from "@/lib/browser";
 import { useOrg } from "@/lib/useOrg";
+import { resolveOrg } from "@/lib/org";
 
 // Fase UX: usa a organização já resolvida pelo layout (/app) sempre que
 // disponível, em vez de refazer a consulta de sessão + memberships em cada
@@ -16,8 +17,10 @@ export function useGestaoOrg() {
     if (ctx.ready && !ctx.org) { setOrg(null); setReady(true); return; }
     (async () => {
       const { data: s } = await db().auth.getSession(); if (!s.session) { r.push("/login"); return; }
-      const { data } = await db().from("memberships").select("org_id").eq("user_id", s.session.user.id).limit(1);
-      setOrg(data?.[0]?.org_id ?? null); setReady(true);
+      // Mesmo critério determinístico do layout (src/lib/org.ts): sem
+      // ordem, o limit(1) podia devolver qualquer empresa do usuário.
+      const pick = await resolveOrg(db(), s.session.user.id).catch(() => null);
+      setOrg(pick?.org ?? null); setReady(true);
     })();
   }, [ctx.ready, ctx.org, r]);
   return { org: org ?? ctx.org ?? null, ready: ready || ctx.ready };

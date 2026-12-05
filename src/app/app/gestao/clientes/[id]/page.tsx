@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { db } from "@/lib/browser";
 import { useGestaoOrg } from "@/lib/useGestaoOrg";
 import { Drawer, Skeleton, useToast } from "@/components/ui";
-import { CANAIS, CANAIS_COM_LINK } from "@/lib/gestao";
+import { CANAIS, CANAIS_COM_LINK, brl2 } from "@/lib/gestao";
 
 // Fase UX: lista e busca são o conteúdo principal; o cadastro sai da parte
 // de cima da página e vai para um drawer lateral.
@@ -46,7 +46,7 @@ export default function Cliente() {
       <button onClick={() => setOpen(true)}>Editar</button></div>
     <div className="stats">
       <div className="stat"><div className="l">Projetos</div><div className="v">{hist.length}</div></div>
-      <div className="stat"><div className="l">Total dos projetos</div><div className="v">{tot ? `R$ ${tot.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}` : "—"}</div></div>
+      <div className="stat"><div className="l">Total dos projetos</div><div className="v">{tot ? brl2(tot) : "—"}</div></div>
       <div className="stat"><div className="l">Interações</div><div className="v">{c.interactions_count ?? 0}</div></div>
     </div>
     <div className="card"><h3>Origem do cliente</h3>
@@ -58,7 +58,7 @@ export default function Cliente() {
     </div>
     <div className="card"><h3>Histórico de projetos</h3>
       {!hist.length && <p className="m">Nenhum projeto. O primeiro projeto nasce do Funil.</p>}
-      {hist.map(x => <p key={x.id} style={{ margin: "8px 0" }}><b>{x.name ?? x.title}</b>{x.name && <><br /><span className="m">{x.title}</span></>}<br /><span className="m">{x.stage} {val(x) ? ` · R$ ${Number(val(x)).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}` : ""}</span>{" "}<Link className="lnk" href={`/app/projetos/${x.id}`}>Abrir →</Link></p>)}
+      {hist.map(x => <p key={x.id} style={{ margin: "8px 0" }}><b>{x.name ?? x.title}</b>{x.name && <><br /><span className="m">{x.title}</span></>}<br /><span className="m">{x.stage} {val(x) ? ` · ${brl2(Number(val(x)))}` : ""}</span>{" "}<Link className="lnk" href={`/app/projetos/${x.id}`}>Abrir →</Link></p>)}
       <p style={{ marginTop: 12 }}><Link className="lnk" href={`/app/projetos/novo?cliente=${id}`}>+ Novo projeto para este cliente</Link></p>
     </div>
     <Drawer open={open} onClose={() => setOpen(false)} title="Editar cliente" footer={<><button className="s" onClick={() => setOpen(false)}>Cancelar</button><button onClick={save}>Salvar</button></>}>

@@ -5,7 +5,7 @@ import { db } from "@/lib/browser";
 import { STAGES, brl } from "@/lib/pricing";
 import { useGestaoOrg } from "@/lib/useGestaoOrg";
 import { Skeleton } from "@/components/ui";
-import { Fluxo, hoje, num, soma, dataCaixa, atrasado } from "@/lib/gestao";
+import { Fluxo, hoje, num, soma, dataCaixa, atrasado, brl2 } from "@/lib/gestao";
 
 export default function GestaoPainel() {
   const { org } = useGestaoOrg();
@@ -30,10 +30,10 @@ export default function GestaoPainel() {
     {msg && <p className="err">{msg}</p>}
     <div className="stats">
       <div className="stat"><div className="l">Clientes</div><div className="v">{contatos}</div></div>
-      <div className="stat"><div className="l">A receber (30 dias)</div><div className="v">R$ {soma30("entrada").toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</div></div>
-      <div className="stat"><div className="l">A pagar (30 dias)</div><div className="v">R$ {soma30("saida").toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</div></div>
-      <div className="stat"><div className="l">Em atraso</div><div className="v">R$ {atraso.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</div></div>
-      <div className="stat"><div className="l">Saldo em caixa</div><div className="v">R$ {saldo.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</div></div>
+      <div className="stat"><div className="l">A receber (30 dias)</div><div className="v">{brl2(soma30("entrada"))}</div></div>
+      <div className="stat"><div className="l">A pagar (30 dias)</div><div className="v">{brl2(soma30("saida"))}</div></div>
+      <div className="stat"><div className="l">Em atraso</div><div className="v">{brl2(atraso)}</div></div>
+      <div className="stat"><div className="l">Saldo em caixa</div><div className="v">{brl2(saldo)}</div></div>
     </div>
     <div className="card"><h3>Projetos recentes</h3>
       {!ps.length && <p className="m">Nenhum projeto ainda.</p>}

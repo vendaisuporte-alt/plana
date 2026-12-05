@@ -10,6 +10,7 @@
 //   unitário, valor total) e "VALOR TOTAL DA NOTA".
 // - Nota/fatura simples de fornecedor: linhas "2 x R$ 189,90 = R$ 379,80"
 //   ou "2 CH MDF ... 189,90 379,80".
+import { brl2 } from "@/lib/gestao";
 // Imagem ou PDF escaneado (sem texto) NÃO passa por aqui: vai para a visão
 // do Groq (src/app/api/nf/ler/route.ts).
 
@@ -219,7 +220,7 @@ export function parseNfText(text: string): NfParsed {
   if (total !== null && unicos.length) {
     const soma = unicos.reduce((s, x) => s + (x.valorTotal ?? 0), 0);
     if (soma > 0 && Math.abs(soma - total) > Math.max(1, total * 0.02))
-      avisos.push(`A soma dos itens (R$ ${soma.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}) não bate com o total da nota (R$ ${total.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}) — confira os itens na revisão.`);
+      avisos.push(`A soma dos itens (${brl2(soma)}) não bate com o total da nota (${brl2(total)}) — confira os itens na revisão.`);
   }
   return { fornecedorNome, fornecedorCnpj, numero, dataEmissao, total, itens: unicos, avisos };
 }

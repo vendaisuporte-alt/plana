@@ -17,7 +17,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const toast: ToastFn = useCallback((msg, kind = "ok") => {
     if (timer.current) clearTimeout(timer.current);
     setT({ msg, kind, id: Date.now() });
-    timer.current = setTimeout(() => setT(null), 3200);
+    // Erro fica mais tempo na tela (6 s): a mensagem de validação é longa
+    // e precisa ser lida. Antes o toast era uma pílula (border-radius
+    // 999px) e uma mensagem longa virava um bloco vermelho enorme.
+    timer.current = setTimeout(() => setT(null), kind === "err" ? 6000 : 3200);
   }, []);
   return <ToastCtx.Provider value={toast}>{children}
     {t && <div key={t.id} className={`toast ${t.kind === "err" ? "err" : ""}`} role="status" aria-live="polite">
