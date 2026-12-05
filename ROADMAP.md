@@ -2,7 +2,7 @@
 
 Objetivo: uma plataforma completa para marcenaria de planejados, do primeiro contato do cliente até a entrega, o recebimento total e o pós-venda.
 
-Legenda: ✅ pronto e no ar · 🟡 pronto nesta entrega (precisa de deploy) · 🔴 urgente, corrigido nesta entrega · 🔜 próximo · 💡 planejado
+Legenda: ✅ pronto e no ar · 🟡 pronto nesta entrega (precisa de deploy) · 🔴 urgente, corrigido nesta entrega · 🔜 próximo · 💡 planejado · ⏸️ adiado para depois
 
 ---
 
@@ -12,11 +12,13 @@ O negócio é venda consultiva de ticket alto e ciclo longo (lead → visita →
 
 1. 🔴 **Nada quebrado (esta entrega)** — Compras abrindo, Equipe carregando, navegação da Gestão sem duplicidade, cadastro de cliente/fornecedor salvando de verdade. Sem isso, o resto não importa.
 2. 🟡 **Canais e indicação (esta entrega)** — saber de onde vem cada cliente (canal + UTM + quem indicou) para investir no canal certo.
-3. 💡 **Follow-up de propostas paradas (próximo)** — proposta enviada e sem resposta é o maior vazamento de receita do funil. Lembretes em 3, 7 e 15 dias, com o próximo passo visível na tela Hoje.
-4. 💡 **Entrega e pós-venda (depois)** — checklist de instalação com fotos, termo de aceite, garantia/chamados, NPS e pedido de indicação: é de onde vem o próximo cliente barato (indicação) e a recompra.
-5. 🔜 **Fase 2 — Projetista** — várias peças por projeto, cores e foto do ambiente.
+3. 🔜 **Fase 2 — Projetista, o cérebro do projeto (em execução, esta entrega)** — o 3D já desenhava e calculava dentro do iframe; agora as peças, os ambientes e os custos vivem na plataforma, com o catálogo de acabamentos e os parâmetros da empresa, alimentando orçamento, plano de corte e compras.
+4. 💡 **Follow-up de propostas paradas (depois)** — proposta enviada e sem resposta é o maior vazamento de receita do funil. Lembretes em 3, 7 e 15 dias, com o próximo passo visível na tela Hoje.
+5. 💡 **Entrega e pós-venda (depois)** — checklist de instalação com fotos, termo de aceite, garantia/chamados, NPS e pedido de indicação: é de onde vem o próximo cliente barato (indicação) e a recompra.
 6. 💡 **Fase 4 — Operação e financeiro avançado** — estoque, agenda, cobrança Pix/boleto, DRE.
 7. 💡 **Fase 5 — Plataforma e robustez** — permissões finas, auditoria, PWA/offline, testes/CI.
+
+⏸️ **Canal × aprovação × ticket médio — adiado para depois** (decisão do usuário, 4 dez 2026): os dados de canal já são coletados desde a entrega de canais; a visão de qual canal traz o melhor cliente fica para depois do Projetista.
 
 ## Fase 0: Base (✅ no ar)
 - ✅ Login, organização (empresa), equipe e convites com papéis: dono, vendedor, projetista, produção, montador
@@ -61,15 +63,20 @@ De onde vem cada cliente, para investir no canal certo — pedido do usuário, p
 - 🟡 **Resumo por canal na aba Clientes**: contagem de clientes por canal, com filtro por canal ao clicar.
 - 🟡 **Migration `supabase/0008_canais.sql`**: só aditiva e idempotente (novas colunas + normalização dos valores antigos de `source` + índice). Arquivo subido ao repositório; **ainda não rodada no Supabase** — rodar no SQL Editor ou via API antes de usar os novos campos em produção.
 
-## Fase 2: Projetista e renderização (🔜 próximo)
-Pedido: escolher cores, simular a peça no ambiente do cliente, várias peças por projeto, ferramentas estilo SketchUp.
-Hoje `designs.project_id` é **UNIQUE** (um desenho por projeto). Isto precisa mudar primeiro.
-1. 🔜 **Várias peças por projeto**: trocar o desenho único por uma lista de peças (ambiente, módulo, cor, medidas), com total e custo por peça refletindo no orçamento
-2. 🔜 **Cores e acabamentos**: paleta/catálogo por org (MDF, laca, vidro, puxadores), aplicado por peça e por face; o render usa a escolha
-3. 🔜 **Foto do ambiente**: upload (bucket `project-files`), marcação da parede/área e simulação da peça na foto (render por IA com a foto de entrada, que o `/api/ai/render` já aceita como `input_path`)
-4. 🔜 **Ferramentas estilo SketchUp**: duplicar e replicar (matriz), espelhar, alinhar com encaixe (snap), agrupar em módulo reutilizável, cotas, desfazer/refazer, copiar peça entre projetos
-5. 💡 Biblioteca de módulos prontos (balcão, torre, gaveteiro) com regras de ferragem
-6. 💡 Peças do desenho alimentando automaticamente lista de peças, plano de corte e compras
+## Fase 2: Projetista e renderização (🔜 em execução)
+Visão do usuário: o Projetista é uma das principais funcionalidades da plataforma — **a calculadora de custos e o cérebro do projeto**. Não é só um desenho 3D: é de onde sai o preço certo, a lista de peças, o plano de corte e a proposta.
+O 3D já existia (módulos, peças, corte e preço dentro do iframe, com render por IA). O que faltava: os custos eram valores de exemplo fixos, iguais para todas as empresas, e as peças só existiam dentro do iframe — a plataforma não as via.
+1. 🟡 **Várias peças por projeto, com ambiente**: cada módulo tem um ambiente (Cozinha, Quarto, Banheiro, Sala, ...) e a lista de peças do projeto vive na plataforma (`parts`), agrupada por ambiente — não só dentro do 3D. O desenho continua sendo um por projeto (`designs.project_id` único), e ele já contém N módulos; a lista de peças é o que virou de primeira classe.
+2. 🟡 **Calculadora de custos por peça e total do projeto**: painel "Peças e custos do projeto" na tela do Projetista — custo de material por peça (área × R$/m² do acabamento), chapas, ferragens, fita de borda, mão de obra, custo direto, impostos, RT, vendedor, margem e preço final. Os totais vêm do instantâneo calculado pelo 3D ao enviar as peças; chapas, fita e mão de obra também são recalculadas na plataforma.
+3. 🟡 **Catálogo de cores e acabamentos por empresa**: acabamentos (nome, R$/m², tipo: melamina, amadeirado ou laca/PU) editáveis na tela do Projetista e salvos por empresa (tabela `projetista_settings`, migration `supabase/0009_projetista.sql` — só no repositório nesta entrega, ainda não rodada no Supabase). O 3D passa a usar esses valores em vez dos exemplos fixos. Sem a migration, o app usa os padrões e avisa.
+4. 🟡 **Parâmetros de custo editáveis**: espessura, fita de borda, mão de obra por peça, instalação por módulo, margem, RT, impostos e vendedor — na mesma tela, salvos por empresa. Os preços de ferragens seguem os kits padrão/premium do 3D por enquanto.
+5. 🟡 **Peças alimentando corte e compras**: as peças enviadas pelo 3D já iam para `parts` + `cutting_plans` e as chapas para Compras ("Gerar chapas do plano de corte"); agora o painel da plataforma mostra essa lista com custos, e a última proposta gerada aparece junto. O orçamento continua sendo gerado pelo 3D (`quotes`, status "enviada") e refletindo no valor do projeto.
+6. 💡 **Foto do ambiente**: upload (bucket `project-files`), marcação da parede/área e simulação da peça na foto (render por IA com a foto de entrada, que o `/api/ai/render` já aceita como `input_path`)
+7. 💡 **Ferramentas estilo SketchUp**: duplicar e replicar (matriz), espelhar, alinhar com encaixe (snap), agrupar em módulo reutilizável, cotas, desfazer/refazer, copiar peça entre projetos
+8. 💡 Biblioteca de módulos prontos (balcão, torre, gaveteiro) com regras de ferragem
+9. 💡 Peças do desenho alimentando automaticamente lista de peças, plano de corte e compras
+10. 💡 Preços de ferragens por item editáveis por empresa (hoje só os kits padrão/premium)
+11. 💡 **Área de Marketing (proposta futura)**: gerador de links com UTM para bio do Instagram, campanhas etc. — o usuário monta o destino, escolhe canal/campanha e o sistema gera o link com `utm_source`/`utm_medium`/`utm_campaign` pronto para copiar; esses UTMs alimentam o estudo de canais.
 
 ## Fase 3: Ciclo completo do cliente (💡)
 **Pré-venda**
@@ -77,7 +84,7 @@ Hoje `designs.project_id` é **UNIQUE** (um desenho por projeto). Isto precisa m
 - Captação: formulário público e link de WhatsApp que criam o lead
 - Qualificação (score), agenda de visitas técnicas e lembretes
 - 💡 **Follow-up de propostas paradas (PRÓXIMO — maior retorno)**: proposta enviada sem resposta em 3, 7 e 15 dias gera lembrete na tela Hoje e no WhatsApp do vendedor, com o próximo passo e o link da proposta. Numa venda de ticket alto e ciclo longo, proposta parada é o maior vazamento de receita do funil — antes de construir qualquer coisa nova, fechar esse vazamento. *Proposta, não implementada nesta entrega.*
-- 💡 **Qual canal traz o melhor cliente**: com o canal registrado, cruzar canal × taxa de aprovação × ticket médio — para decidir onde investir (Instagram, indicação, arquiteto). *Proposta, não implementada nesta entrega.*
+- ⏸️ **Qual canal traz o melhor cliente — adiado para depois** (decisão do usuário, 4 dez 2026; fica para depois do Projetista): com o canal registrado, cruzar canal × taxa de aprovação × ticket médio — para decidir onde investir (Instagram, indicação, arquiteto).
 
 **Entrega e pós-venda**
 - 💡 **Checklist de entrega e garantia (DEPOIS — segunda prioridade)**: checklist de instalação com fotos, termo de entrega e aceite por link, garantia e chamados de assistência (abertura pelo cliente por link, prazo, custo). É o que protege a margem depois da venda e gera a próxima indicação. *Proposta, não implementada nesta entrega.*

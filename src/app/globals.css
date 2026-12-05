@@ -22,6 +22,8 @@ button:hover{opacity:.88}button:disabled{opacity:.4;cursor:not-allowed}
 button.s{background:var(--bg);color:var(--ink);border-color:var(--line)}button.s:hover{background:var(--soft);opacity:1}
 button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .g{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));align-items:end}
+.f{display:grid;grid-template-columns:1fr 1fr;gap:12px}.f label{display:flex;flex-direction:column;gap:6px;color:var(--mut);font-size:13px;font-weight:500}
+.l div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}.l div:last-child{border-bottom:0}
 label.m{display:flex;flex-direction:column;gap:6px;font-weight:500}
 .sc{overflow-x:auto}
 table{width:100%;border-collapse:collapse}
