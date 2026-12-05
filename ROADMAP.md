@@ -133,6 +133,11 @@ O 3D já existia (módulos, peças, corte e preço dentro do iframe, com render 
 - Webhooks/API e multi-loja
 - Testes automatizados e CI
 
+## Bem mais adiante (só no roadmap — não implementar agora)
+- Controles de login: reforçar o acesso (ex.: verificação em duas etapas, sessões ativas, bloqueio após tentativas)
+- "Esqueci minha senha": recuperação de senha por e-mail, com link de redefinição
+- Painel admin para gerir usuários: ver usuários da empresa, convidar, mudar papel e remover acesso
+
 ---
 
 ## Dívida técnica (resolver cedo)

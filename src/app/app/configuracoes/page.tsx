@@ -4,6 +4,7 @@ import { db, bearer } from "@/lib/browser";
 import { useOrg } from "@/lib/useOrg";
 import { Skeleton, useToast } from "@/components/ui";
 import { CONTRACT_FIELDS } from "@/lib/contract";
+import { applyTheme, getThemeChoice, type ThemeChoice } from "@/lib/theme";
 
 // Configurações da empresa: dados que saem nas propostas e contratos, e o
 // modelo de contrato enviado pela empresa. Só o dono altera (a política do
@@ -17,6 +18,9 @@ export default function Configuracoes() {
   const [tpls, setTpls] = useState<any[]>([]);
   const [tplName, setTplName] = useState(""); const [tplBody, setTplBody] = useState("");
   const [savingEmp, setSavingEmp] = useState(false); const [savingTpl, setSavingTpl] = useState(false); const [mapping, setMapping] = useState(false);
+  const [tema, setTema] = useState<ThemeChoice>("sistema");
+  useEffect(() => { setTema(getThemeChoice()); }, []);
+  function pickTema(t: ThemeChoice) { setTema(t); applyTheme(t); }
   const isOwner = role === "dono";
 
   useEffect(() => { if (!org) return;
@@ -81,6 +85,17 @@ export default function Configuracoes() {
   return <div className="w">
     <div className="ph"><div><h1>Configurações</h1><p>Dados da empresa e modelo de contrato.</p></div></div>
     {!isOwner && <p className="m">Você não é o dono desta empresa — pode ver os dados, mas só o dono salva alterações.</p>}
+
+    <div className="card">
+      <div className="lbl">Aparência</div>
+      <p className="m">Escolha como a plataforma aparece para você. “Sistema” segue o modo claro ou escuro do seu aparelho. Vale para toda a plataforma e o logo acompanha o tema.</p>
+      <div className="seg" role="group" aria-label="Tema da plataforma">
+        {(["claro", "escuro", "sistema"] as ThemeChoice[]).map(t =>
+          <button key={t} type="button" className={tema === t ? "on" : ""} onClick={() => pickTema(t)} aria-pressed={tema === t}>
+            {t === "claro" ? "Claro" : t === "escuro" ? "Escuro" : "Sistema"}
+          </button>)}
+      </div>
+    </div>
 
     <div className="card">
       <div className="lbl">Dados da empresa</div>

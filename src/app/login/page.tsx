@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { db } from "@/lib/browser";
-import { BRAND } from "@/lib/brand";
+import { BrandLockup } from "@/components/Brand";
 export default function Login() {
   const r = useRouter(); const [e, setE] = useState(""); const [p, setP] = useState(""); const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
   async function go(up: boolean) {
@@ -13,7 +13,7 @@ export default function Login() {
     if (data.session) r.push(new URLSearchParams(location.search).get("next") || "/app"); else setMsg("Conta criada. Confirme o e-mail (se a confirmação estiver ativa) e entre.");
   }
   return <div className="center"><div className="card">
-    <div className="brand">{BRAND}</div>
+    <BrandLockup />
     <h2 style={{ textAlign: "center" }}>Entrar</h2><p className="m" style={{ textAlign: "center", marginBottom: 18 }}>Use seu e-mail e senha.</p>
     <p><input type="email" placeholder="E-mail" value={e} onChange={x => setE(x.target.value)} autoComplete="email" /></p>
     <p><input type="password" placeholder="Senha" value={p} onChange={x => setP(x.target.value)} onKeyDown={x => x.key === "Enter" && go(false)} autoComplete="current-password" /></p>
