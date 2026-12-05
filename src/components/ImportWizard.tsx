@@ -51,16 +51,16 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     prices: prices.filter((p: any) => p.material_id === m.id).map((p: any) => ({ price: Number(p.price), unit: p.unit, supplierName: p.suppliers?.name ?? null })),
   })), [mats, prices]);
 
-  const suggestions = useMemo(() => prev ? suggestMatches(prev.materials, mats, saved) : {}, [prev, mats, saved]);
+  const suggestions = useMemo(() => prev ? suggestMatches(Array.isArray(prev.materials) ? prev.materials : [], mats, saved) : {}, [prev, mats, saved]);
   useEffect(() => {
     if (!prev) return;
     const m: Record<string, string> = {};
-    for (const im of prev.materials) { const s = suggestions[im.name]; if (s?.materialId) m[im.name] = s.materialId; }
+    for (const im of prev.materials ?? []) { const s = suggestions[im.name]; if (s?.materialId) m[im.name] = s.materialId; }
     setMap(m); setNovo({}); setResult(null); setQuoteDone(false); setShopDone(false);
   }, [prev]);
 
   const costPreview = useMemo(() => {
-    if (!prev) return null;
+    if (!prev || !Array.isArray(prev.parts)) return null;
     const parts = prev.parts.map(p => ({ ...p, material_id: map[p.material ?? ""] || null }));
     const fita = infos.find(m => m.type === "fita");
     const edgePrice = fita ? avgPrice(fita.prices, "m") : null;
@@ -72,7 +72,7 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
   // alerta usa o ambiente padrão e a parede é conferida quando informada na
   // tela do Projetista. O teto do custo é a última proposta do projeto.
   const alertasPrev = useMemo(() => {
-    if (!prev) return [];
+    if (!prev || !Array.isArray(prev.parts)) return [];
     const parts = prev.parts.map((p: any) => ({ name: p.name, module: p.module ?? null, material: p.material ?? null, thickness_mm: p.thickness_mm ?? null, length_mm: p.length_mm, width_mm: p.width_mm, qty: p.qty, ambiente: p.ambiente ?? p.raw?.ambiente ?? undefined }));
     const preco = costPreview ? priceFromCost(costPreview.totalCost + (Number(labor) || 0), DEFAULT_PARAMS)?.price ?? null : null;
     return conferirAlertas({ parts, paredesMm: paredes, precoFinal: preco, orcamento: lastQuote, materiais: mats.map((m: any) => ({ name: m.name, thickness_mm: m.thickness_mm ?? null })) });
@@ -83,26 +83,38 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     fd.set("source", src); fd.set("unit", unit); if (dry) fd.set("dry", "1");
     for (const [k, v] of Object.entries(extra ?? {})) fd.set(k, v);
     const r = await fetch("/api/import", { method: "POST", headers: { Authorization: `Bearer ${await bearer()}` }, body: fd });
-    return r.json();
+    // A resposta tem que ser JSON: se o servidor devolver HTML (erro 500),
+    // o r.json() direto estouraria a promessa sem mensagem legível.
+    const text = await r.text();
+    try { return JSON.parse(text); } catch { throw new Error(`O servidor não respondeu como esperado (HTTP ${r.status}). Tente novamente em instantes.`); }
   }
   async function preview() {
     if (!file) return; setBusy(true); setPrev(null); setResult(null);
-    const r = await callImport(true);
-    setBusy(false);
-    if (r.error) return toast(r.error, "err");
-    if (r.anexo) { toast(r.hint ?? "Arquivo anexado ao projeto."); return; }
-    setPrev(r);
+    try {
+      const r = await callImport(true);
+      if (r.error) return toast(r.error, "err");
+      if (r.anexo) { toast(r.hint ?? "Arquivo anexado ao projeto."); return; }
+      // A prévia só entra na tela com o formato esperado (peças e materiais
+      // como listas). Sem isso, mostra o erro em toast — nunca derruba a página.
+      if (!Array.isArray(r.parts) || !Array.isArray(r.materials)) return toast("Não consegui ler a prévia deste arquivo — o formato veio incompleto. Confira se é o XML do Promob ou o CSV do OpenCutList.", "err");
+      setPrev(r);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Falha ao ler o arquivo: " + String(e), "err");
+    } finally { setBusy(false); }
   }
   async function confirm() {
     if (!prev) return;
-    const missing = prev.materials.filter(m => !map[m.name]);
+    const missing = (prev.materials ?? []).filter(m => !map[m.name]);
     if (missing.length) return toast(`Falta conciliar: ${missing.map(m => m.name).join(", ")}`, "err");
     setBusy(true);
-    const newMaterials = prev.materials.filter(m => map[m.name] === "novo").map(m => ({ name: m.name, type: novo[m.name]?.type ?? "chapa", thickness_mm: novo[m.name]?.thickness_mm ? Number(novo[m.name].thickness_mm) : m.thicknessMm ?? null }));
-    const r = await callImport(false, { mappings: JSON.stringify(map), newMaterials: JSON.stringify(newMaterials) });
-    setBusy(false);
-    if (r.error) return toast(r.error, "err");
-    setResult(r); toast("Importação confirmada");
+    const newMaterials = (prev.materials ?? []).filter(m => map[m.name] === "novo").map(m => ({ name: m.name, type: novo[m.name]?.type ?? "chapa", thickness_mm: novo[m.name]?.thickness_mm ? Number(novo[m.name].thickness_mm) : m.thicknessMm ?? null }));
+    try {
+      const r = await callImport(false, { mappings: JSON.stringify(map), newMaterials: JSON.stringify(newMaterials) });
+      if (r.error) return toast(r.error, "err");
+      setResult(r); toast("Importação confirmada");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Falha ao confirmar a importação: " + String(e), "err");
+    } finally { setBusy(false); }
   }
   async function suggestWithAI() {
     if (!prev) return; setBusy(true);
@@ -154,8 +166,8 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     {prev && <div>
       <h3 style={{ marginTop: 16 }}>2 · O que o sistema entendeu</h3>
       <p><b>{prev.parts.length} peças</b> · {prev.sheets} chapas · aproveitamento {(prev.utilization * 100).toFixed(0)}%
-        {prev.oversize.length ? <span className="m"> · {prev.oversize.length} peça(s) maior(es) que a chapa</span> : null}</p>
-      {prev.warnings.map((w, i) => <p key={i} className="m">⚠ {w}</p>)}
+        {(prev.oversize ?? []).length ? <span className="m"> · {(prev.oversize ?? []).length} peça(s) maior(es) que a chapa</span> : null}</p>
+      {(prev.warnings ?? []).map((w, i) => <p key={i} className="m">⚠ {w}</p>)}
       <div style={{ marginTop: 12 }}>
         <div className="lbl">Alertas inteligentes</div>
         <p className="m">Conferência das peças deste arquivo — o alerta diz quanto falta. A largura da parede é informada na tela do Projetista (Custos do projeto).</p>
@@ -173,7 +185,7 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
       <p><button className="s" disabled={busy} onClick={suggestWithAI}>Sugerir com IA (Groq)</button></p>
       <div className="sc"><table><tbody>
         <tr><th>Material no arquivo</th><th>Material cadastrado</th><th>Sugestão</th></tr>
-        {prev.materials.map(m => {
+        {(prev.materials ?? []).map(m => {
           const s = suggestions[m.name];
           return <tr key={m.name}>
             <td><b>{m.name}</b>{m.thicknessMm ? <span className="m"> · {m.thicknessMm}mm</span> : null}</td>
