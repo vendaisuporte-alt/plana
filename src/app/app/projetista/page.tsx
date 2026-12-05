@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { db, bearer } from "@/lib/browser";
 import { useOrg } from "@/lib/useOrg";
-import { useToast } from "@/components/ui";
+import { useToast, DecimalInput } from "@/components/ui";
+import { AlertasLista } from "@/components/Alertas";
+import { conferirAlertas } from "@/lib/alertas";
 import { brl } from "@/lib/pricing";
 import { round2 } from "@/lib/gestao";
 import { plan as cutPlan } from "@/lib/cutting";
@@ -83,6 +85,13 @@ export default function Projetista() {
   const [simResult, setSimResult] = useState<{ url: string; jobId: string } | null>(null);
   const [simulating, setSimulating] = useState(false);
   const [strength, setStrength] = useState(0.6);
+  // Alertas inteligentes: largura da parede por ambiente (informada aqui,
+  // guardada em designs.data.paredes — JSON, sem migration), medição da
+  // visita, valor do projeto e materiais (espessura cadastrada).
+  const [paredes, setParedes] = useState<Record<string, number>>({});
+  const [medicao, setMedicao] = useState<{ validated: boolean; temMedidas: boolean } | null>(null);
+  const [projValue, setProjValue] = useState<number | null>(null);
+  const [materiais, setMateriais] = useState<{ name: string; thickness_mm: number | null }[]>([]);
   // Importação de projeto (Projetista em pausa): arquivo vindo de Promob,
   // SketchUp ou outra ferramenta, guardado no bucket e ligado ao projeto.
   const [imports, setImports] = useState<any[]>([]);
@@ -141,17 +150,24 @@ export default function Projetista() {
   // instantâneo de custos gravado no desenho e a última proposta.
   async function loadPanel() {
     if (!org || !pid) return;
-    const [pr, dg, cp, qt, aj] = await Promise.all([
+    const [pr, dg, cp, qt, aj, ms, mt, pv] = await Promise.all([
       db().from("parts").select("id,name,module,material,thickness_mm,length_mm,width_mm,qty,edges,raw").eq("project_id", pid).order("module").order("name"),
       db().from("designs").select("data").eq("project_id", pid).maybeSingle(),
       db().from("cutting_plans").select("sheets").eq("project_id", pid).order("created_at", { ascending: false }).limit(1),
       db().from("quotes").select("version,status,total").eq("project_id", pid).order("version", { ascending: false }).limit(1),
       db().from("ai_jobs").select("id,output_path,created_at").eq("project_id", pid).in("kind", ["img2img", "inpaint"]).order("created_at", { ascending: false }).limit(6),
+      db().from("measurements").select("validated,data").eq("project_id", pid).maybeSingle(),
+      db().from("materials").select("name,thickness_mm").eq("org_id", org).eq("active", true),
+      db().from("projects").select("value").eq("id", pid).single(),
     ]);
     setParts((pr.data ?? []) as PartRow[]);
     setCosts((dg.data?.data as { costs?: Costs } | null)?.costs ?? null);
     setSheets(cp.data?.[0]?.sheets ?? null);
     setQuote(qt.data?.[0] ? { version: qt.data[0].version, status: qt.data[0].status, total: Number(qt.data[0].total ?? 0) } : null);
+    setParedes(((dg.data?.data as { paredes?: Record<string, number> } | null)?.paredes ?? {}) as Record<string, number>);
+    setMedicao(ms.data ? { validated: !!ms.data.validated, temMedidas: !!String(ms.data.data?.medidas ?? "").trim() } : null);
+    setMateriais(((mt.data ?? []) as { name: string; thickness_mm: number | null }[]));
+    setProjValue(pv.data?.value != null ? Number(pv.data.value) : null);
     // Foto do ambiente salva no desenho + histórico de simulações da foto.
     const a = (dg.data?.data as { ambiente?: AmbienteFoto } | null)?.ambiente ?? null;
     if (a?.photo) {
@@ -295,6 +311,15 @@ export default function Projetista() {
     const r = await db().from("designs").upsert({ org_id: org, project_id: pid, data, updated_at: new Date().toISOString() }, { onConflict: "project_id" });
     if (r.error) toast(r.error.message, "err");
   }
+  // Largura da parede por ambiente (para o alerta de módulo): guarda em
+  // designs.data.paredes, fundindo com o resto do desenho — sem tabela nova.
+  async function saveParedes(next: Record<string, number>) {
+    if (!org || !pid) return;
+    setParedes(next);
+    const cur = ((await db().from("designs").select("data").eq("project_id", pid).maybeSingle()).data?.data ?? {}) as Record<string, unknown>;
+    const r = await db().from("designs").upsert({ org_id: org, project_id: pid, data: { ...cur, paredes: next }, updated_at: new Date().toISOString() }, { onConflict: "project_id" });
+    if (r.error) toast(r.error.message, "err");
+  }
   async function uploadPhoto(f: File) {
     if (!org || !pid) return;
     if (!/^image\//.test(f.type)) { toast("Envie uma foto (JPG ou PNG).", "err"); return; }
@@ -399,6 +424,17 @@ export default function Projetista() {
   const byAmb = new Map<string, PartRow[]>();
   parts.forEach(p => { const a = p.raw?.ambiente ?? "Cozinha"; const l = byAmb.get(a) ?? []; l.push(p); byAmb.set(a, l); });
   const partCost = (p: PartRow) => (p.length_mm * p.width_mm / 1e6) * (p.qty || 0) * priceM2(p.material, settings);
+  // Alertas inteligentes sobre as peças importadas do projeto (nunca sobre
+  // desenho: o Projetista só lê o que veio de outra ferramenta). O teto do
+  // custo é a última proposta, ou o valor do projeto quando não há proposta.
+  const alertas = pid && panelReady && parts.length ? conferirAlertas({
+    parts: parts.map(p => ({ name: p.name, module: p.module, material: p.material, thickness_mm: p.thickness_mm, length_mm: p.length_mm, width_mm: p.width_mm, qty: p.qty, ambiente: p.raw?.ambiente ?? "Cozinha" })),
+    paredesMm: paredes,
+    precoFinal: Number.isFinite(tot.preco) ? tot.preco : null,
+    orcamento: quote?.total ?? projValue ?? null,
+    medicao,
+    materiais,
+  }) : [];
 
   return <div className="w">{pid ? <Link href="/app" className="back">← Voltar ao funil</Link> : <Link href="/app/projetos" className="back">← Projetos</Link>}
     <div className="ph"><div><h1>{PROJETISTA_PAUSADO ? "Custos do projeto" : "Projetista 3D"}</h1><p>{PROJETISTA_PAUSADO ? "Importe o projeto feito em outra ferramenta e calcule os custos — o desenho 3D está em pausa." : pid ? title : "Projeto avulso — desenhe à vontade, sem cliente e sem projeto"}</p></div>
@@ -502,6 +538,18 @@ export default function Projetista() {
       {!panelReady ? <p className="m">Carregando peças…</p> : parts.length === 0 ? (
         <p className="m">Nenhuma peça enviada ainda. Monte os módulos no 3D acima e clique em “Enviar peças e corte ao projeto” — a lista de peças, com ambiente e custo, aparece aqui e alimenta o plano de corte e as compras.</p>
       ) : (<>
+        <div style={{ marginBottom: 16 }}>
+          <div className="lbl">Alertas inteligentes</div>
+          <p className="m">Conferência automática das peças que vieram da importação: módulo na parede, peça maior que a medida, ferragem, custo e medidas. O alerta diz quanto falta, não só que está errado.</p>
+          <div className="f">
+            {[...byAmb.keys()].map(amb => (
+              <label key={amb}>Largura da parede — {amb} (m)
+                <DecimalInput value={paredes[amb] ? paredes[amb] / 1000 : null} nullable placeholder="Ex.: 2,40" ariaLabel={`Largura da parede da ${amb} em metros`} onChange={v => { const next = { ...paredes }; if (v == null || !(v > 0)) delete next[amb]; else next[amb] = Math.round(v * 1000); saveParedes(next); }} />
+              </label>
+            ))}
+          </div>
+          <AlertasLista alertas={alertas} />
+        </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 12, marginBottom: 16 }}>
           <div className="kpi"><span>Preço final</span><b>{Number.isFinite(tot.preco) ? brl(tot.preco) : "—"}</b></div>
           <div className="kpi"><span>Custo direto</span><b>{brl(tot.custo)}</b></div>
