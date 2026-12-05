@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
-import { db, bearer } from "@/lib/browser";
+import { db } from "@/lib/browser";
 import { Visita, Aditivos } from "./Extras";
 import { Contrato, Compras, Producao } from "./Gestao";
 import { Rentabilidade } from "./Rent";
 import { Room, Table, Params, DEFAULT_TABLE, DEFAULT_PARAMS, calc, brl, STAGES } from "@/lib/pricing";
 import { useToast } from "./ui";
+import ImportWizard from "./ImportWizard";
 
 // Fase UX: a página do projeto deixa de ser uma rolagem única e passa a ser
 // stepper + cartão de próximo passo + abas guiadas pela etapa. Nenhuma
@@ -14,6 +15,7 @@ import { useToast } from "./ui";
 const TABS: [string, string][] = [
   ["visao", "Visão geral"], ["orcamento", "Orçamento"], ["visita", "Visita técnica"],
   ["contrato", "Contrato e pagamentos"], ["producao", "Produção"], ["financeiro", "Financeiro"],
+  ["importar", "Importar projeto"],
 ];
 const TAB_POR_ETAPA: Record<string, string> = {
   lead: "visao", visita: "visita", orcamento: "orcamento", aprovado: "contrato",
@@ -35,8 +37,7 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
   const [tl, setTl] = useState<any[]>([]); const [note, setNote] = useState("");
   const [rooms, setRooms] = useState<Room[]>([{ n: "Cozinha", ml: 6, ac: Object.keys(DEFAULT_TABLE.ac)[0], fp: false, led: false, gav: 4 }]);
   const [t, setT] = useState<Table>(DEFAULT_TABLE); const [tid, setTid] = useState<string>(); const [pr, setPr] = useState<Params>(DEFAULT_PARAMS);
-  const [link, setLink] = useState(""); const [file, setFile] = useState<File | null>(null); const [prev, setPrev] = useState<any>(null);
-  const [src, setSrc] = useState("promob"); const [unit, setUnit] = useState("mm");
+  const [link, setLink] = useState("");
   const loadTl = async () => setTl((await db().from("timeline_events").select("*").eq("project_id", p.id).order("created_at", { ascending: false })).data ?? []);
   const ev = (kind: string, title: string) => db().from("timeline_events").insert({ org_id: org, project_id: p.id, kind, title });
   useEffect(() => { loadTl(); (async () => {
@@ -56,10 +57,6 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
     await ev("orcamento", `Proposta v${v + 1} gerada: ${brl(c.price)}`); loadTl(); onSaved(); toast(`Proposta v${v + 1} gerada: ${brl(c.price)}`);
   }
   async function saveTable() { const r = tid ? await db().from("price_tables").update({ data: t }).eq("id", tid) : await db().from("price_tables").insert({ org_id: org, name: "Padrão", data: t }); toast(r.error ? r.error.message : "Tabela salva", r.error ? "err" : "ok"); }
-  async function imp(dry: boolean) {
-    const fd = new FormData(); fd.set("file", file!); fd.set("org_id", org); fd.set("project_id", p.id); fd.set("source", src); fd.set("unit", unit); if (dry) fd.set("dry", "1");
-    const r = await fetch("/api/import", { method: "POST", headers: { Authorization: `Bearer ${await bearer()}` }, body: fd }); setPrev(await r.json()); if (!dry) loadTl();
-  }
   const num = (v: string) => parseFloat(v.replace(",", ".")) || 0;
   const stageIdx = STAGES.findIndex(s => s[0] === (p.stage ?? "lead"));
   const nx = NEXT[p.stage ?? "lead"] ?? NEXT.lead;
@@ -105,13 +102,10 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
         {Object.entries(t.ac).map(([k, v]) => <label key={k} className="m">{k} (R$/m)<input value={v} onChange={e => setT({ ...t, ac: { ...t.ac, [k]: num(e.target.value) } })} /></label>)}
         {(["fp", "led", "gav", "mo"] as const).map(k => <label key={k} className="m">{{ fp: "Ferragem premium R$/m", led: "LED R$/m", gav: "Gaveta R$/un", mo: "Fábrica e montagem R$/m" }[k]}<input value={t[k]} onChange={e => setT({ ...t, [k]: num(e.target.value) })} /></label>)}
       </div><p><button className="s" onClick={saveTable}>Salvar tabela</button></p></details>
-      <h3 style={{ marginTop: 16 }}>Lista de peças (Promob, Mobuss, SketchUp)</h3>
-      <div className="g"><input type="file" accept=".csv,.txt" onChange={e => { setFile(e.target.files?.[0] ?? null); setPrev(null); }} />
-        <select value={src} onChange={e => setSrc(e.target.value)}>{["promob", "mobuss", "sketchup", "generic"].map(s => <option key={s}>{s}</option>)}</select>
-        <select value={unit} onChange={e => setUnit(e.target.value)}>{["mm", "cm", "m", "in"].map(s => <option key={s}>{s}</option>)}</select>
-        <button className="s" disabled={!file} onClick={() => imp(true)}>Prévia</button></div>
-      {prev && <p className="m">{prev.error ?? `${prev.parts} peças, ${prev.sheets} chapas, aproveitamento ${(prev.utilization * 100).toFixed(0)}%. ${(prev.warnings ?? []).join(" ")}`} {prev.dry && !prev.error && <button onClick={() => imp(false)}>Confirmar importação</button>}</p>}
+      <p className="m">Projeto feito no Promob ou no SketchUp? <button className="s" onClick={() => setTab("importar")}>Importar projeto →</button> O sistema lê as peças, concilia os materiais e calcula o custo com os preços reais.</p>
     </div>}
+
+    {tab === "importar" && <div className="card"><ImportWizard org={org} projectId={p.id} /></div>}
 
     {tab === "visita" && <div className="card"><Visita org={org} p={p} ev={ev} /></div>}
 
