@@ -7,7 +7,10 @@ export const STATUS_COMPRA: [string, string][] = [["a_comprar", "A comprar"], ["
 
 export const hoje = () => new Date().toISOString().slice(0, 10);
 export const n2 = (s: string) => { const t = String(s).trim(); return parseFloat(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t) || 0; };
-export const num = (v: any) => Number(v ?? 0) || 0;
+// Número a partir de valor do banco (number ou string "123.45") ou digitado
+// pelo usuário ("2,5", "1.234,56"): usa a mesma leitura pt-BR de n2, para
+// "12,50" não virar 0 como virava com Number("12,50") = NaN.
+export const num = (v: any) => n2(String(v ?? ""));
 export const mesDe = (d: string) => d.slice(0, 7);
 export const addMeses = (ym: string, n: number) => { const [y, m] = ym.split("-").map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
 export const addMesData = (iso: string, n: number) => { const [y, m, d] = iso.split("-").map(Number); const x = new Date(y, m - 1 + n, 1); const ult = new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate(); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(Math.min(d, ult)).padStart(2, "0")}`; };

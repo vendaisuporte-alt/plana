@@ -2,9 +2,11 @@
 import { useEffect, useState } from "react";
 import { db } from "@/lib/browser";
 import { brl } from "@/lib/pricing";
+import { n2 } from "@/lib/gestao";
+import { MEDICAO_CHECK, faltasMedicao, mensagemMedicao } from "@/lib/visita";
 import { useToast } from "./ui";
 
-const CHECK = ["Pontos de água conferidos", "Pontos de luz e tomadas conferidos", "Gás e exaustão conferidos", "Parede no esquadro e no prumo", "Piso nivelado", "Vãos medidos em 3 alturas", "Obra civil concluída (piso, pintura, pedras)"];
+const CHECK = MEDICAO_CHECK;
 type Ev = (kind: string, title: string) => any;
 
 export function Visita({ org, p, ev }: { org: string; p: any; ev: Ev }) {
@@ -24,7 +26,10 @@ export function Visita({ org, p, ev }: { org: string; p: any; ev: Ev }) {
     const ph = [...photos, path]; setPhotos(ph); setOk(false); await save(false, ph);
   }
   async function validate() {
-    if (!items.every(Boolean) || !medidas.trim() || !photos.length) return toast("Marque todos os itens, descreva as medidas e anexe ao menos uma foto.", "err");
+    // Mesma regra que trava a mudança de etapa para além da visita
+    // (src/lib/visita.ts, usada por moveStage): checklist + medidas + foto.
+    const faltas = faltasMedicao(items, medidas, photos);
+    if (faltas.length) return toast(mensagemMedicao(faltas), "err");
     const r = await save(true); if (r.error) return toast(r.error.message, "err"); setOk(true); await ev("medicao", "Medição validada"); toast("Medição validada");
   }
   return <div><h3>Visita técnica {ok && <span className="m">(validada)</span>}</h3>
@@ -41,7 +46,7 @@ export function Aditivos({ org, p, ev, onSaved }: { org: string; p: any; ev: Ev;
   const load = async () => setL((await db().from("change_orders").select("*").eq("project_id", p.id).order("created_at")).data ?? []);
   useEffect(() => { load(); }, [p.id]);
   async function add() {
-    const amount = parseFloat(f.v.replace(",", ".")) || 0, days = parseInt(f.dias) || 0; if (!f.d) return;
+    const amount = n2(f.v), days = parseInt(f.dias) || 0; if (!f.d) return;
     const r = await db().from("change_orders").insert({ org_id: org, project_id: p.id, description: f.d, amount, days_impact: days }); if (r.error) return toast(r.error.message, "err");
     await ev("aditivo", `Aditivo registrado: ${f.d} (${brl(amount)}, +${days} dias)`); setF({ d: "", v: "", dias: "" }); load(); toast("Aditivo registrado");
   }

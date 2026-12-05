@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { n2 } from "@/lib/gestao";
 
 // Design system mínimo da Fase UX: toast (substitui alert() de sucesso),
 // drawer lateral para cadastros e skeleton de carregamento.
@@ -48,4 +49,27 @@ export function Skeleton({ lines = 3 }: { lines?: number }) {
   return <div className="skel-wrap" aria-label="Carregando"><div className="skel" style={{ width: "40%", height: 26 }} />
     {Array.from({ length: lines }).map((_, i) => <div key={i} className="skel" style={{ width: `${92 - i * 7}%` }} />)}
   </div>;
+}
+
+// Decimal: campo numérico que aceita "2,5" e "2.5" e exibe o que foi digitado.
+// O número só é confirmado ao sair do campo (ou com Enter). Um input
+// controlado com estado numérico engolia o separador enquanto se digitava:
+// "2," virava 2 e a tela voltava a mostrar "2", então o "5" digitado em
+// seguida virava "25" — o preço da bancada chegava a 10× o certo.
+// `nullable`: vazio confirma null em vez de 0 (ex.: valor não lido da NF).
+export function DecimalInput({ value, onChange, placeholder, ariaLabel, nullable }: {
+  value: number | null; onChange: (n: number | null) => void; placeholder?: string; ariaLabel?: string; nullable?: boolean;
+}) {
+  const fmt = (v: number | null) => (v === null || v === undefined || Number.isNaN(v) ? "" : String(v).replace(".", ","));
+  const [text, setText] = useState(() => fmt(value));
+  const [focused, setFocused] = useState(false);
+  useEffect(() => { if (!focused) setText(fmt(value)); }, [value, focused]);
+  const commit = () => {
+    setFocused(false);
+    if (nullable && !text.trim()) { onChange(null); setText(""); return; }
+    const n = n2(text); onChange(n); setText(fmt(n));
+  };
+  return <input value={text} inputMode="decimal" placeholder={placeholder} aria-label={ariaLabel}
+    onChange={e => setText(e.target.value)} onFocus={() => setFocused(true)} onBlur={commit}
+    onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />;
 }

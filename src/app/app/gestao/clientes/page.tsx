@@ -34,7 +34,7 @@ export default function Clientes() {
     setF(empty); setOpen(false); load(); toast("Cliente salvo — já aparece na lista e pode virar um projeto");
   }
   return <div>
-    <div className="ph"><div><h1>Clientes</h1><p>{(l ?? []).length} cliente(s) cadastrado(s).</p></div>
+    <div className="ph"><div><h1>Clientes</h1><p>{l === null ? "Carregando…" : `${l.length} cliente(s) cadastrado(s).`}</p></div>
       <button onClick={() => setOpen(true)}>+ Novo cliente</button></div>
     {msg && <p className="err">{msg}</p>}
     <input className="busca" placeholder="Buscar por nome, telefone, e-mail ou canal…" value={busca} onChange={e => setBusca(e.target.value)} aria-label="Buscar clientes" />

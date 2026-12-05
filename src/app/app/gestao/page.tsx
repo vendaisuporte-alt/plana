@@ -15,7 +15,7 @@ export default function GestaoPainel() {
     Promise.all([
       db().from("v_fluxo").select("*").eq("org_id", org).order("data", { ascending: false }).limit(200),
       db().from("contacts").select("id", { count: "exact", head: true }).eq("org_id", org),
-      db().from("projects").select("id,title,stage,contacts(name)").eq("org_id", org).order("created_at", { ascending: false }).limit(8),
+      db().from("projects").select("id,title,name,stage,contacts(name)").eq("org_id", org).order("created_at", { ascending: false }).limit(8),
     ]).then(([a, b, c]) => {
       if (a.error) setMsg(a.error.message); setL((a.data ?? []) as Fluxo[]); setContatos(b.count ?? 0); setPs(c.data ?? []);
     });
@@ -37,7 +37,7 @@ export default function GestaoPainel() {
     </div>
     <div className="card"><h3>Projetos recentes</h3>
       {!ps.length && <p className="m">Nenhum projeto ainda.</p>}
-      {ps.map(x => <p key={x.id} style={{ margin: "8px 0" }}><b>{x.contacts?.name ?? "Sem cliente"} — {x.title}</b><br />
+      {ps.map(x => <p key={x.id} style={{ margin: "8px 0" }}><b>{x.name ?? `${x.contacts?.name ?? "Sem cliente"} — ${x.title}`}</b><br />
         <span className="m">{STAGES.find(s => s[0] === x.stage)?.[1] ?? x.stage}</span>{" "}<Link className="lnk" href={`/app/projetos/${x.id}`}>Abrir →</Link></p>)}
     </div>
     <div className="card"><h3>Próximos vencimentos</h3>
