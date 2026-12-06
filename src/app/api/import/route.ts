@@ -6,6 +6,7 @@ import { normName } from "@/lib/import/match";
 import { computeCost, type MaterialInfo } from "@/lib/import/cost";
 import { plan } from "@/lib/cutting";
 import { resumoSubstituicao } from "@/lib/import/substituicao";
+import { caminhoTemporarioImportacao, arquivoTemporarioValido } from "@/lib/import/tmp";
 import { resumoPecas } from "@/lib/visualizacao";
 
 // Reimportação substitui, nunca soma em silêncio (teste em produção de
@@ -56,10 +57,11 @@ export async function POST(req: NextRequest) {
   // Confirmar sem reenviar o arquivo: a prévia (dry) guarda o arquivo num
   // caminho temporário do bucket e devolve o caminho; a confirmação usa
   // esse caminho em vez do arquivo. O caminho é validado (só vale o tmp
-  // deste org/projeto) e o arquivo é movido para o caminho final ao
-  // confirmar — nada fica solto no tmp depois.
+  // deste org/projeto, dentro do prefixo do org — ver src/lib/import/tmp)
+  // e o arquivo é movido para o caminho final ao confirmar — nada fica
+  // solto no tmp depois.
   const tempPath = f.get("arquivoTemporario") ? String(f.get("arquivoTemporario")) : null;
-  const tempValido = tempPath != null && tempPath.startsWith(`tmp/${org_id}/imports/${project_id}/`) && !tempPath.includes("..");
+  const tempValido = arquivoTemporarioValido(tempPath, org_id, project_id);
   let fileName: string;
   let text: string;
   if (file) {
@@ -107,14 +109,19 @@ export async function POST(req: NextRequest) {
     // confirmação não precisar do arquivo de novo. Só na prévia com o
     // arquivo enviado — a prévia restaurada da sessão já traz o caminho.
     // Se o upload do temporário falhar, a prévia funciona do mesmo jeito
-    // e a confirmação pede o arquivo de novo.
+    // e a confirmação pede o arquivo de novo — mas a falha agora vem
+    // declarada em `avisoTemporario`, para a tela mostrar: antes, ela era
+    // silenciosa e ninguém percebia que o temporário nunca existia (o
+    // caminho antigo `tmp/...` era negado pela política de storage).
     let arquivoTemporario: string | null = null;
+    let avisoTemporario: string | null = null;
     if (file) {
-      const tmp = `tmp/${org_id}/imports/${project_id}/${Date.now()}-${file.name.replace(/[^\w.]/g, "_")}`;
+      const tmp = caminhoTemporarioImportacao(org_id, project_id, file.name);
       const upTmp = await sb.storage.from("project-files").upload(tmp, file);
       if (!upTmp.error) arquivoTemporario = tmp;
+      else avisoTemporario = `Não consegui guardar o arquivo temporário (${upTmp.error.message}) — para confirmar, será preciso reenviar o arquivo.`;
     }
-    return NextResponse.json({ dry: true, kind: det.kind, source: det.source, arquivoTemporario, ...summary });
+    return NextResponse.json({ dry: true, kind: det.kind, source: det.source, arquivoTemporario, avisoTemporario, ...summary });
   }
 
   // Confirmar: cria materiais novos, guarda os mapeamentos e grava as peças

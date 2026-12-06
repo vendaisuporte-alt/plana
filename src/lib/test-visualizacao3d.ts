@@ -6,9 +6,9 @@
 import * as fs from "fs";
 import {
   classificarPeca, montarMoveis, larguraInternaModulo, paletaDeMaterial,
-  corPorMaterial, enquadrarCamera, PROFUNDIDADE_ILUSTRATIVA_MM,
+  corPorMaterial, enquadrarCamera, modelosPuxador, PROFUNDIDADE_ILUSTRATIVA_MM,
 } from "./montagem3d";
-import { agruparVisualizacao, resumoPecas } from "./visualizacao";
+import { agruparVisualizacao, resumoPecas, layoutElevacao, layoutBlocos, ALTURA_AEREO_MM } from "./visualizacao";
 import { parsePromobXml } from "./import/xml";
 
 let ok = 0, fail = 0;
@@ -32,16 +32,20 @@ check("ferragem não é painel", classificarPeca("PUXADOR-BARRA-128", "Puxador b
 check("nome sem papel claro fica sem posição", classificarPeca("XYZ-123", "Peca qualquer").papel === "outra");
 
 // 2 · Paleta procedural a partir do nome do material (sempre aproximação).
-check("branco vira tom claro", paletaDeMaterial("MDF BP Branco TX").base === "#f1ece1");
-check("carvalho vira tom de madeira", paletaDeMaterial("MDF BP Carvalho").base === "#b08254");
+// Branco bem claro e carvalho bem mais escuro: os dois precisam ser
+// claramente diferentes a olho nu no 3D (antes, o branco era bege e o
+// carvalho era claro demais — pareciam o mesmo tom de longe).
+check("branco vira tom claro", paletaDeMaterial("MDF BP Branco TX").base === "#f6f3ec");
+check("carvalho vira tom de madeira", paletaDeMaterial("MDF BP Carvalho").base === "#a87a48");
 check("cinza vira cinza", paletaDeMaterial("MDF Cinza").base === "#9a9da3");
 check("preto vira quase preto", paletaDeMaterial("MDF Preto TX").base === "#26262b");
 check("material desconhecido usa a cor da marca", paletaDeMaterial("Compensado naval").base === "#A85624");
 check("material ausente usa a cor da marca", paletaDeMaterial(null).base === "#A85624");
-check("cor não depende de maiúscula/minúscula", paletaDeMaterial("mdf bp BRANCO tx").base === "#f1ece1");
+check("cor não depende de maiúscula/minúscula", paletaDeMaterial("mdf bp BRANCO tx").base === "#f6f3ec");
 check("toda cor é aproximação declarada", paletaDeMaterial("MDF BP Carvalho").aproximacao === true);
 check("fita de borda é um tom mais escuro da mesma cor", paletaDeMaterial("MDF BP Carvalho").fita !== paletaDeMaterial("MDF BP Carvalho").base);
-check("corPorMaterial segue a paleta", corPorMaterial("MDF BP Carvalho") === "#b08254");
+check("branco e carvalho são claramente diferentes", paletaDeMaterial("MDF BP Branco TX").base !== paletaDeMaterial("MDF BP Carvalho").base);
+check("corPorMaterial segue a paleta", corPorMaterial("MDF BP Carvalho") === "#a87a48");
 
 // 3 · Leitura do XML complexo (cozinha completa): 31 tipos, 33 peças,
 // 4 ferragens, sem avisos.
@@ -119,19 +123,50 @@ check("Gaveteiro: 3 frentes de gaveta empilhadas", frentesGav.length === 3 && ne
 // Prateleiras da Torre: 3, em alturas diferentes, entre base e tampo.
 const pratsTorre = m3("Torre").paineis.filter(p => p.papel === "prateleira");
 check("Torre: 3 prateleiras em alturas diferentes", pratsTorre.length === 3 && new Set(pratsTorre.map(p => p.y.toFixed(3))).size === 3, pratsTorre.map(p => p.y));
-// Nenhum painel abaixo do chão ou acima do módulo.
+// Nenhum painel abaixo do chão ou acima do topo do seu módulo (o aéreo
+// conta a base suspensa: o topo dele é 1,45 + 0,70 = 2,15 m).
 check("nenhum painel abaixo do chão", paineis.every(p => p.y - p.h / 2 >= -0.001), paineis.filter(p => p.y - p.h / 2 < -0.001));
-check("nenhum painel acima da altura do módulo", paineis.every(p => p.y + p.h / 2 <= 2.101), paineis.filter(p => p.y + p.h / 2 > 2.101));
+check("nenhum painel acima do topo do seu módulo", cenas[0].modulos.every(m => m.paineis.every(p => p.y + p.h / 2 <= (m.yBaseMm + m.alturaMm) / 1000 + 0.001)), cenas[0].modulos.map(m => m.paineis.map(p => p.y + p.h / 2)));
+// Modelos de puxador do arquivo: o comprimento vem do modelo, não de
+// estimativa — porta leva o mais comprido (128 mm), gaveta o mais curto
+// (96 mm). Sem modelo com tamanho, o puxador é representação.
+const modelos = modelosPuxador(parsed.hardware);
+check("modelos de puxador do arquivo: 128 mm (6) e 96 mm (3)", modelos.length === 2 && modelos[0].comprimentoMm === 128 && modelos[0].qty === 6 && modelos[1].comprimentoMm === 96 && modelos[1].qty === 3, modelos);
+check("modelo sem tamanho não entra na lista", modelosPuxador([{ name: "Puxador barra", qty: 2 }]).length === 0);
 // Puxadores: 9 (6 portas + 3 gavetas), os dois modelos do arquivo somam.
 const pux = cenas[0].modulos.flatMap(m => m.puxadores);
 check("9 puxadores (6 portas + 3 gavetas)", pux.length === 9, pux.length);
 check("puxadores de porta são verticais", pux.filter(p => p.orientacao === "vertical").length === 6);
 check("puxadores de gaveta são horizontais", pux.filter(p => p.orientacao === "horizontal").length === 3);
+check("puxadores de porta têm 128 mm (modelo do arquivo)", pux.filter(p => p.orientacao === "vertical").every(p => p.comprimentoMm === 128), pux.filter(p => p.orientacao === "vertical"));
+check("puxadores de gaveta têm 96 mm (modelo do arquivo)", pux.filter(p => p.orientacao === "horizontal").every(p => p.comprimentoMm === 96), pux.filter(p => p.orientacao === "horizontal"));
 check("puxadores do arquivo não são representação", pux.every(p => p.representacao === false));
 check("nota cita os puxadores do arquivo (9 un)", cenas[0].modulos.some(m => m.notas.some(n => /Puxadores conforme o arquivo \(9 un/.test(n))), cenas[0].modulos.flatMap(m => m.notas));
-// Largura total e altura para a câmera.
-check("largura total desenhada 3,34 m (4 módulos + vãos)", perto(cenas[0].totalM, 3.34), cenas[0].totalM);
-check("altura máxima 2,10 m", perto(cenas[0].alturaMaxM, 2.1), cenas[0].alturaMaxM);
+// Dobradiças e corrediças: 2 por porta / 2 por gaveta, conforme o arquivo.
+const ferr = cenas[0].modulos.flatMap(m => m.ferragens);
+check("12 dobradiças (2 por porta, conforme o arquivo)", ferr.filter(f => f.tipo === "dobradica").length === 12, ferr.filter(f => f.tipo === "dobradica").length);
+check("6 corrediças (2 por gaveta, conforme o arquivo)", ferr.filter(f => f.tipo === "corredica").length === 6, ferr.filter(f => f.tipo === "corredica").length);
+check("dobradiças da Torre: 4 (2 portas × 2)", m3("Torre").ferragens.filter(f => f.tipo === "dobradica").length === 4);
+check("corrediças do Gaveteiro: 6 (3 gavetas × 2)", m3("Gaveteiro").ferragens.filter(f => f.tipo === "corredica").length === 6);
+// Caixas de gaveta: 4 painéis por gaveta (fundo + 2 laterais + traseira),
+// atrás da frente — não entram na contagem de painéis do módulo (33).
+check("Gaveteiro: 12 painéis de caixa de gaveta (3 gavetas × 4)", m3("Gaveteiro").caixasGaveta.length === 12);
+check("caixa de gaveta cabe dentro do vão do módulo", (() => {
+  const xGav = [Math.min(...m3("Gaveteiro").paineis.map(p => p.x - p.w / 2)), Math.max(...m3("Gaveteiro").paineis.map(p => p.x + p.w / 2))];
+  return m3("Gaveteiro").caixasGaveta.every(p => p.x - p.w / 2 >= xGav[0] - 0.001 && p.x + p.w / 2 <= xGav[1] + 0.001 && p.y - p.h / 2 >= -0.001);
+})(), m3("Gaveteiro").caixasGaveta.map(p => p.x));
+// Aéreo suspenso: base a 1,45 m, centralizado sobre o Balcão (o módulo
+// baixo mais largo) — nunca no piso. Os outros módulos ficam no chão.
+check("Aereo: base suspensa a 1,45 m", m3("Aereo").yBaseMm === ALTURA_AEREO_MM && ALTURA_AEREO_MM === 1450, m3("Aereo").yBaseMm);
+check("módulos do piso têm base no chão", ["Torre", "Balcao", "Gaveteiro"].every(n => m3(n).yBaseMm === 0));
+const xAereo = [Math.min(...m3("Aereo").paineis.map(p => p.x - p.w / 2)), Math.max(...m3("Aereo").paineis.map(p => p.x + p.w / 2))];
+const xBalcao = [Math.min(...m3("Balcao").paineis.map(p => p.x - p.w / 2)), Math.max(...m3("Balcao").paineis.map(p => p.x + p.w / 2))];
+check("Aereo centralizado sobre o Balcao", xAereo[0] >= xBalcao[0] - 0.001 && xAereo[1] <= xBalcao[1] + 0.001, { xAereo, xBalcao });
+check("nota do Aereo diz que a altura é estimada", m3("Aereo").notas.some(n => /suspenso.*estimada/i.test(n)), m3("Aereo").notas);
+// Largura total e altura para a câmera: o aéreo não soma largura (fica
+// sobre o Balcão) e a altura máxima é o topo dele (1,45 + 0,70 = 2,15 m).
+check("largura total desenhada 2,36 m (3 módulos no piso + vãos)", perto(cenas[0].totalM, 2.36), cenas[0].totalM);
+check("altura máxima 2,15 m (topo do aéreo)", perto(cenas[0].alturaMaxM, 2.15), cenas[0].alturaMaxM);
 check("nenhum módulo excede a parede de 2,40 m", cenas[0].modulos.every(m => m.excedeParede === false));
 
 // 7 · Sem ferragem no arquivo, o puxador é representação declarada.
@@ -140,6 +175,9 @@ const puxSemHw = semHw[0].modulos.flatMap(m => m.puxadores);
 check("sem ferragem: 9 puxadores mesmo assim", puxSemHw.length === 9);
 check("sem ferragem: todos são representação", puxSemHw.every(p => p.representacao === true));
 check("sem ferragem: nota declara a representação", semHw[0].modulos.some(m => m.notas.some(n => /representados/.test(n))));
+check("sem ferragem: nenhuma dobradiça nem corrediça inventada", semHw[0].modulos.flatMap(m => m.ferragens).length === 0);
+check("sem ferragem: puxador de porta usa tamanho estimado (não 128 mm)", puxSemHw.filter(p => p.orientacao === "vertical").every(p => p.comprimentoMm !== 128), puxSemHw.filter(p => p.orientacao === "vertical"));
+check("sem ferragem: caixas de gaveta continuam desenhadas", semHw[0].modulos.find(m => m.nome === "Gaveteiro")!.caixasGaveta.length === 12);
 
 // 8 · Parede estreita: o vermelho segue a largura estimada dos alertas.
 const paredeEstreita = montarMoveis(visParts, { Cozinha: 500 }, parsed.hardware);
@@ -148,12 +186,28 @@ check("parede 0,50 m: Torre excede", pe("Torre").excedeParede === true);
 check("parede 0,50 m: Balcao excede", pe("Balcao").excedeParede === true);
 check("parede 0,50 m: Aereo não excede pela estimativa (350 mm)", pe("Aereo").excedeParede === false);
 
-// 9 · Enquadramento da câmera: o móvel inteiro cabe ao abrir.
+// 9 · Enquadramento da câmera: o móvel inteiro cabe ao abrir — a
+// distância vem da ESFERA que envolve o móvel (não só de largura/altura):
+// em janela estreita (886 px, aspecto ~0,66) o ângulo horizontal é o
+// limitante e a câmera afasta mais, para o móvel não ficar cortado na
+// borda inferior (teste em produção de 6 dez 2026, reproduzido 3 vezes).
 const enq = enquadrarCamera(3.34, 2.1, 0.58);
-check("câmera enquadra a largura total", perto(enq.distancia, 3.88, 0.05), enq);
+check("câmera enquadra a largura total (esfera)", perto(enq.distancia, 5.99, 0.05), enq);
 check("alvo da câmera na metade da altura", perto(enq.alvoY, 0.945), enq.alvoY);
 const enqPequeno = enquadrarCamera(0.6, 0.72, 0.56);
 check("módulo pequeno também enquadra (distância mínima)", enqPequeno.distancia > 1 && enqPequeno.distancia < 5, enqPequeno);
+// A cena real da cozinha (2,36 m de largura, 2,15 m de altura com o aéreo)
+// em janela estreita (aspecto 0,66): a distância cresce para a esfera
+// caber no ângulo horizontal — e a esfera cabe com margem (distância ×
+// seno do menor semi-ângulo > raio).
+const enqEstreito = enquadrarCamera(2.36, 2.15, 0.58, 45, 0.66);
+check("janela estreita: câmera afasta para o móvel caber", enqEstreito.distancia > 6, enqEstreito);
+check("janela estreita: a esfera cabe com margem", (() => {
+  const raio = Math.sqrt(Math.pow(2.36 / 2, 2) + Math.pow(2.15 / 2, 2) + Math.pow(0.58 / 2, 2));
+  const meioV = (45 * Math.PI / 180) / 2;
+  const meioH = Math.atan(Math.tan(meioV) * 0.66);
+  return enqEstreito.distancia * Math.sin(Math.min(meioV, meioH)) > raio;
+})(), enqEstreito);
 
 // 10 · Peças sem medida não renderizam (não se inventa medida).
 const semMedida = montarMoveis([{ name: "X", module: "Modulo X", material: null, thickness_mm: null, length_mm: 0, width_mm: 0, qty: 1, ambiente: "Cozinha", descricao: null, raw: null } as any], {});
@@ -166,6 +220,22 @@ check("sem peças não há cena", montarMoveis([], {}).length === 0);
 // 12 · Profundidade ilustrativa quando não há lateral.
 const semLateral = montarMoveis([{ name: "Prateleira", module: "Modulo Y", material: "MDF BP Branco TX", thickness_mm: 15, length_mm: 800, width_mm: 500, qty: 1, ambiente: "Cozinha", descricao: "Prateleira", raw: null } as any], {});
 check("sem lateral: profundidade ilustrativa (0,60 m)", semLateral[0].modulos[0]?.profundidadeMm === PROFUNDIDADE_ILUSTRATIVA_MM && semLateral[0].modulos[0]?.profundidadeIlustrativa === true, semLateral[0].modulos[0]);
+
+// 13 · Elevação 2D: o aéreo fica suspenso acima do Balcão — a mesma regra
+// do 3D (antes, a elevação o desenhava no piso, ao lado do balcão).
+const elev = layoutElevacao(ambientes[0], 2400);
+const rAereo = elev.modulos.find(m => m.nome === "Aereo")!;
+const rBalcao = elev.modulos.find(m => m.nome === "Balcao")!;
+check("elevação: aéreo acima do balcão (não no piso)", rAereo.y + rAereo.h < rBalcao.y, { aereo: rAereo, balcao: rBalcao });
+check("elevação: aéreo centralizado sobre o balcão", Math.abs((rAereo.x + rAereo.w / 2) - (rBalcao.x + rBalcao.w / 2)) <= 1, { aereo: rAereo, balcao: rBalcao });
+check("elevação: altura total inclui o topo do aéreo (2,15 m)", perto(elev.height, Math.round(2150 * elev.escala)), elev);
+check("elevação: total soma só os módulos do piso (aéreo não ocupa parede)", elev.totalMm === 560 + 1164 + 396, elev.totalMm);
+const blocos = layoutBlocos(ambientes[0]);
+check("blocos: aéreo suspenso (acima do balcão)", (() => {
+  const bAereo = blocos.caixas.find(c => c.nome === "Aereo")!;
+  const bBalcao = blocos.caixas.find(c => c.nome === "Balcao")!;
+  return bAereo.frente[2][1] < bBalcao.frente[0][1];
+})(), blocos.caixas.map(c => c.nome));
 
 console.log(`\n${ok} ok, ${fail} falhou(ram)`);
 process.exit(fail ? 1 : 0);

@@ -25,6 +25,8 @@ type Prev = {
   hardware?: { name: string; qty: number }[];
   /** Caminho do arquivo temporário no bucket (prévia dry) — confirmar sem reenviar o arquivo. */
   arquivoTemporario?: string | null;
+  /** Aviso quando o arquivo temporário não pôde ser guardado (a confirmação vai pedir o arquivo de novo). */
+  avisoTemporario?: string | null;
 };
 
 export default function ImportWizard({ org, projectId }: { org: string; projectId: string }) {
@@ -268,6 +270,7 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     {prev && <div>
       <h3 style={{ marginTop: 16 }}>2 · O que o sistema entendeu</h3>
       {prevRestaurada && <p className="m">Prévia restaurada de “{prevRestaurada}” — o mapeamento e os preços foram preservados. {prev.arquivoTemporario ? "Você pode confirmar sem reenviar o arquivo." : "O arquivo não fica guardado no navegador: reenvie o mesmo arquivo para confirmar."}</p>}
+      {prev.avisoTemporario && <p className="m">⚠ {prev.avisoTemporario}</p>}
       <p><b>{resumoPecas(prev.parts).texto}</b> · {prev.sheets} chapas · aproveitamento {(prev.utilization * 100).toFixed(0)}%
         {(prev.oversize ?? []).length ? <span className="m"> · {(prev.oversize ?? []).length} peça(s) maior(es) que a chapa</span> : null}</p>
       {(prev.hardware ?? []).length > 0 && <p className="m">Ferragens do arquivo: {(prev.hardware ?? []).map(h => `${h.qty}× ${h.name}`).join(", ")} — os puxadores aparecem no 3D e o resto fica na legenda.</p>}
@@ -287,8 +290,7 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
       <h3 style={{ marginTop: 16 }}>3 · Concilie os materiais com o cadastro</h3>
       <p className="m">Cada material do arquivo precisa casar com um material cadastrado (é dele que vem o preço real). Sugestão automática já vem preenchida; corrija onde estiver errado. O mapeamento fica guardado para as próximas importações.</p>
       <p><button className="s" disabled={busy} onClick={suggestWithAI}>Sugerir com IA (Groq)</button></p>
-      <div className="sc"><table><tbody>
-        <tr><th>Material no arquivo</th><th>Material cadastrado</th><th>Sugestão</th></tr>
+      <div className="sc"><table className="conciliacao"><tbody>
         {(prev.materials ?? []).map(m => {
           const s = suggestions[m.name];
           return <tr key={m.name}>

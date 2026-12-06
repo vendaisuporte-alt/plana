@@ -30,12 +30,15 @@ export function desenharVeios(ctx: CanvasRenderingContext2D, w: number, h: numbe
   const r = rng(seed);
   ctx.fillStyle = paleta.base;
   ctx.fillRect(0, 0, w, h);
-  // Veios verticais (direção da fibra), com leve ondulação.
+  // Veios verticais (direção da fibra), com leve ondulação. O veio precisa
+  // aparecer mesmo de longe (o móvel é visto a ~5 m no enquadramento
+  // inicial): os veios marcados têm alfa maior que antes, para a textura
+  // não virar um tom liso na tela.
   for (let i = 0; i < 90; i++) {
     const x0 = r() * w;
     const escuro = r() > 0.45;
     ctx.strokeStyle = escuro ? paleta.escuro : paleta.claro;
-    ctx.globalAlpha = 0.05 + r() * 0.13;
+    ctx.globalAlpha = 0.08 + r() * 0.16;
     ctx.lineWidth = 0.6 + r() * 1.8;
     ctx.beginPath();
     ctx.moveTo(x0, -10);
@@ -47,7 +50,7 @@ export function desenharVeios(ctx: CanvasRenderingContext2D, w: number, h: numbe
   for (let i = 0; i < 7; i++) {
     const x0 = r() * w;
     ctx.strokeStyle = paleta.veio;
-    ctx.globalAlpha = 0.16 + r() * 0.14;
+    ctx.globalAlpha = 0.24 + r() * 0.18;
     ctx.lineWidth = 1.5 + r() * 1.5;
     ctx.beginPath();
     ctx.moveTo(x0, -10);
@@ -57,7 +60,7 @@ export function desenharVeios(ctx: CanvasRenderingContext2D, w: number, h: numbe
   // Manchas claras suaves (variação do tom).
   for (let i = 0; i < 12; i++) {
     ctx.fillStyle = paleta.claro;
-    ctx.globalAlpha = 0.04 + r() * 0.05;
+    ctx.globalAlpha = 0.06 + r() * 0.07;
     const bw = 20 + r() * 60;
     ctx.fillRect(r() * w, 0, bw, h);
   }

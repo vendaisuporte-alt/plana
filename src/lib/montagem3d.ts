@@ -53,8 +53,16 @@
 // - Módulo que excede a parede informada fica em vermelho — a comparação
 //   usa a mesma largura estimada dos alertas, para o vermelho do 3D
 //   concordar com os alertas.
+// - Módulo aéreo: fica suspenso acima do balcão (centralizado sobre o
+//   módulo baixo mais largo do ambiente), com a base a ALTURA_AEREO_MM do
+//   chão — a altura de instalação é uma estimativa, porque o arquivo não
+//   informa a altura, e a tela diz isso. Nunca fica no piso.
+// - Puxadores: o comprimento vem do modelo do arquivo (ex.: barra 128 mm
+//   nas portas, 96 mm nas gavetas); sem modelo com tamanho, é estimado.
+// - Dobradiças (2 por porta) e corrediças (2 por gaveta) só existem quando
+//   o arquivo as traz — sem elas no arquivo, não se inventa nenhuma.
 
-import { agruparVisualizacao, type VisAmbiente, type VisModulo, type VisPart } from "./visualizacao";
+import { agruparVisualizacao, ALTURA_AEREO_MM, type VisAmbiente, type VisModulo, type VisPart } from "./visualizacao";
 import { larguraModulo } from "./alertas";
 
 // Re-exportado para quem já importava de visualizacao3d.ts.
@@ -65,7 +73,7 @@ export const PROFUNDIDADE_ILUSTRATIVA_MM = 600;
 
 export type PapelPeca =
   | "lateral" | "tampo" | "base" | "fundo" | "porta" | "frente_gaveta"
-  | "prateleira" | "travessa" | "ferragem" | "outra";
+  | "prateleira" | "travessa" | "ferragem" | "outra" | "caixa_gaveta";
 
 export type FerragemArquivo = { name: string; qty: number };
 
@@ -92,6 +100,34 @@ export type Puxador3D = {
   representacao: boolean;
 };
 
+/** Dobradiça ou corrediça como caixa de metal (o componente renderiza). */
+export type Ferragem3D = {
+  tipo: "dobradica" | "corredica";
+  /** Centro da peça, em metros (chão em y = 0, frente em z = +D/2). */
+  x: number; y: number; z: number;
+  /** Dimensões, em metros. */
+  w: number; h: number; d: number;
+};
+
+/** Altura da base de um módulo aéreo em relação ao chão (mm) — ver
+ * ALTURA_AEREO_MM em ./visualizacao (o arquivo não informa a altura de
+ * instalação; é uma estimativa e a tela diz isso). */
+export type ModeloPuxador = { comprimentoMm: number; qty: number };
+
+/** Extrai os modelos de puxador da ferragem do arquivo, do maior para o
+ * menor. Modelo sem comprimento no nome não entra (não dá para saber o
+ * tamanho) — o puxador dele vira representação com tamanho estimado. */
+export function modelosPuxador(hardware?: FerragemArquivo[]): ModeloPuxador[] {
+  const modelos: ModeloPuxador[] = [];
+  for (const h of hardware ?? []) {
+    if (!/puxador/i.test(h.name)) continue;
+    const m = h.name.match(/(\d+)\s*mm/i);
+    if (!m) continue;
+    modelos.push({ comprimentoMm: Number(m[1]), qty: h.qty ?? 0 });
+  }
+  return modelos.sort((a, b) => b.comprimentoMm - a.comprimentoMm);
+}
+
 export type ModuloMontado = {
   nome: string;
   ambiente: string;
@@ -103,11 +139,19 @@ export type ModuloMontado = {
   /** Largura externa do móvel (mm) — interna + 2× espessura da lateral. */
   larguraExternaMm: number;
   alturaMm: number;
+  /** Altura da base do módulo em relação ao chão (mm) — 0, salvo o aéreo,
+   * que é suspenso (ALTURA_AEREO_MM) e fica acima do balcão. */
+  yBaseMm: number;
   profundidadeMm: number;
   /** true quando a profundidade é a ilustrativa (sem lateral no arquivo). */
   profundidadeIlustrativa: boolean;
   paineis: Painel3D[];
   puxadores: Puxador3D[];
+  /** Dobradiças (2 por porta) e corrediças (2 por gaveta) do arquivo. */
+  ferragens: Ferragem3D[];
+  /** Caixas das gavetas (fundo + laterais + traseira), atrás das frentes
+   * — visíveis no modo "Interior" do 3D. */
+  caixasGaveta: Painel3D[];
   /** Peças do arquivo que não viraram desenho, com o motivo. */
   semPosicao: { nome: string; motivo: string }[];
   /** Notas do que foi inferido — a tela mostra. */
@@ -187,8 +231,8 @@ export function paletaDeMaterial(material: string | null | undefined): PaletaMad
     : /fosco/.test(m) ? 0.8 : 0.6;
   const monta = (nome: string, base: string, veio: string, claro: string, escuro: string): PaletaMadeira =>
     ({ base, veio, claro, escuro, fita: escurecer(base, 0.86), rugosidade, nome, aproximacao: true });
-  if (/branco|branca/.test(m)) return monta("Branco (aproximação)", "#f1ece1", "#ddd5c2", "#faf7f0", "#cfc6b2");
-  if (/carvalho/.test(m)) return monta("Carvalho (aproximação)", "#b08254", "#8a6238", "#c99a68", "#7a5230");
+  if (/branco|branca/.test(m)) return monta("Branco (aproximação)", "#f6f3ec", "#ddd5c2", "#fcfaf5", "#c9c0ab");
+  if (/carvalho/.test(m)) return monta("Carvalho (aproximação)", "#a87a48", "#7d5527", "#c69a66", "#6e4a22");
   if (/nogal|nogueira/.test(m)) return monta("Nogal (aproximação)", "#6b4a2f", "#4e3320", "#7d5a3c", "#3f2a18");
   if (/freijo|freij[oó]/.test(m)) return monta("Freijó (aproximação)", "#c79a63", "#a87c48", "#d9b183", "#96703f");
   if (/imb[uú]ia/.test(m)) return monta("Imbuia (aproximação)", "#7a4a28", "#5d3619", "#96683d", "#4a2a12");
@@ -444,12 +488,33 @@ export function montarModulo(mod: VisModulo, pecas: VisPart[], paredeMm: number 
   if (alturaFrentes > H) notas.push(`As frentes somam ${(alturaFrentes / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} m e a altura do módulo é ${(H / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} m — as de baixo passam da base no desenho`);
   const frenteZ = D / 2 + GAP_MM;
   const puxadores: Puxador3D[] = [];
+  const ferragens: Ferragem3D[] = [];
+  const caixasGaveta: Painel3D[] = [];
   // Todos os puxadores do arquivo somam (um arquivo pode trazer mais de
   // um modelo — ex.: barra 128 mm para as portas e 96 mm para as
-  // gavetas). Sem puxador no arquivo, cada frente ganha um representado.
+  // gavetas). O COMPRIMENTO vem do modelo do arquivo: a porta leva o
+  // modelo mais comprido que ainda tem unidade, a gaveta o mais curto.
+  // Sem modelo com tamanho no arquivo, o comprimento é estimado da
+  // frente — e o puxador é uma representação (o arquivo não informa o
+  // modelo real). Sem puxador no arquivo, cada frente ganha um
+  // representado.
   const puxadoresArquivo = (hardware ?? []).filter(h => /puxador/i.test(h.name));
   const qtdPuxadoresArquivo = puxadoresArquivo.reduce((s, h) => s + (h.qty ?? 0), 0);
   const maxPuxadores = puxadoresArquivo.length ? qtdPuxadoresArquivo : frentes.length;
+  const estoquePuxadores = modelosPuxador(hardware).map(m => ({ ...m }));
+  const pegarModeloPuxador = (papel: "porta" | "frente_gaveta"): number | null => {
+    const candidatos = estoquePuxadores.filter(m => m.qty > 0);
+    if (!candidatos.length) return null;
+    const escolhido = papel === "porta"
+      ? candidatos.reduce((a, b) => (b.comprimentoMm > a.comprimentoMm ? b : a))
+      : candidatos.reduce((a, b) => (b.comprimentoMm < a.comprimentoMm ? b : a));
+    escolhido.qty -= 1;
+    return escolhido.comprimentoMm;
+  };
+  // Geometria das frentes desenhadas — dobradiças, corrediças e caixas de
+  // gaveta são posicionadas a partir daqui, depois do laço.
+  type FrenteDesenhada = { papel: "porta" | "frente_gaveta"; x0: number; centroX: number; centroY: number; z: number; larg: number; alt: number; esp: number; material: string | null };
+  const frentesDesenhadas: FrenteDesenhada[] = [];
   let puxadoresUsados = 0;
   for (const fileira of fileiras) {
     const alturaFileira = Math.max(...fileira.map(x => x.alt));
@@ -460,18 +525,20 @@ export function montarModulo(mod: VisModulo, pecas: VisPart[], paredeMm: number 
       const centroX = x + f.larg / 2;
       const z = frenteZ + f.esp / 2;
       addPainel(f.inst.papel === "frente_gaveta" ? "frente_gaveta" : "porta", f.inst, centroX, centroY, z, f.larg, f.alt, f.esp, "z");
+      frentesDesenhadas.push({ papel: f.inst.papel === "frente_gaveta" ? "frente_gaveta" : "porta", x0: x, centroX, centroY, z, larg: f.larg, alt: f.alt, esp: f.esp, material: f.inst.p.material ?? null });
       if (puxadoresUsados < maxPuxadores) {
         puxadoresUsados++;
+        const doArquivo = pegarModeloPuxador(f.inst.papel === "frente_gaveta" ? "frente_gaveta" : "porta");
         if (f.inst.papel === "frente_gaveta") {
-          const comp = Math.min(320, Math.max(96, Math.round(f.larg * 0.45)));
-          puxadores.push({ x: centroX, y: centroY, z: z + f.esp / 2 + 22, comprimentoMm: comp, orientacao: "horizontal", representacao: puxadoresArquivo.length === 0 });
+          const comp = doArquivo ?? Math.min(320, Math.max(96, Math.round(f.larg * 0.45)));
+          puxadores.push({ x: centroX, y: centroY, z: z + f.esp / 2 + 22, comprimentoMm: comp, orientacao: "horizontal", representacao: doArquivo == null });
         } else {
-          const comp = Math.min(220, Math.max(96, Math.round(f.alt * 0.2)));
+          const comp = doArquivo ?? Math.min(220, Math.max(96, Math.round(f.alt * 0.2)));
           // Puxador na borda mais próxima do centro do módulo (portas
           // duplas: junto ao vão central; porta única: na borda direita).
           const naDireita = fileira.length === 1 || idx === 0;
           const px = naDireita ? x + f.larg - 30 : x + 30;
-          puxadores.push({ x: px, y: centroY, z: z + f.esp / 2 + 22, comprimentoMm: comp, orientacao: "vertical", representacao: puxadoresArquivo.length === 0 });
+          puxadores.push({ x: px, y: centroY, z: z + f.esp / 2 + 22, comprimentoMm: comp, orientacao: "vertical", representacao: doArquivo == null });
         }
       }
       x += f.larg + GAP_MM;
@@ -480,6 +547,63 @@ export function montarModulo(mod: VisModulo, pecas: VisPart[], paredeMm: number 
   }
   if (puxadoresArquivo.length) notas.push(`Puxadores conforme o arquivo (${qtdPuxadoresArquivo} un: ${puxadoresArquivo.map(h => `${h.qty}× ${h.name}`).join(", ")})`);
   else if (puxadores.length) notas.push("Puxadores representados — o arquivo não informa o modelo real");
+  if (frentes.length > maxPuxadores) notas.push(`Faltam puxadores no arquivo para ${frentes.length - maxPuxadores} frente(s) — ficam sem puxador no desenho`);
+
+  // Dobradiças e corrediças: ferragem que existe no arquivo não some do
+  // desenho. Dobradiça: 2 placas por porta, no lado da dobradiça (o
+  // oposto ao do puxador), na borda da porta. Corrediça: 2 trilhos por
+  // gaveta, nas laterais da caixa da gaveta. A caixa da gaveta (fundo +
+  // laterais + traseira) é desenhada atrás da frente — visível no modo
+  // "Interior" do 3D. Sem dobradiça/corrediça no arquivo, não se inventa
+  // nenhuma: a legenda do módulo diz o que o arquivo trouxe.
+  const qtdDobradicas = (hardware ?? []).filter(h => /dobradic/i.test(h.name)).reduce((s, h) => s + (h.qty ?? 0), 0);
+  const qtdCorredicas = (hardware ?? []).filter(h => /corredic/i.test(h.name)).reduce((s, h) => s + (h.qty ?? 0), 0);
+  let dobradicasUsadas = 0;
+  let corredicasUsadas = 0;
+  const addFerragem = (tipo: Ferragem3D["tipo"], xMm: number, yMm: number, zMm: number, wMm: number, hMm: number, dMm: number) => {
+    ferragens.push({ tipo, x: xMm / 1000, y: yMm / 1000, z: zMm / 1000, w: wMm / 1000, h: hMm / 1000, d: dMm / 1000 });
+  };
+  for (const f of frentesDesenhadas) {
+    if (f.papel === "porta" && qtdDobradicas > 0) {
+      // Lado da dobradiça = o oposto ao do puxador. O puxador fica na
+      // borda da direita na porta única e na primeira da fileira, e na
+      // da esquerda nas demais — a dobradiça fica na outra borda.
+      const pux = puxadores.find(p => p.orientacao === "vertical" && Math.abs(p.y * 1000 - f.centroY) < 2 && Math.abs(p.x * 1000 - (f.x0 + f.larg - 30)) < 2);
+      const dobradicaNaEsquerda = !!pux;
+      const xPlaca = dobradicaNaEsquerda ? f.x0 + 2 : f.x0 + f.larg - 2;
+      for (const dy of [-0.28, 0.28]) {
+        if (dobradicasUsadas >= qtdDobradicas) break;
+        dobradicasUsadas++;
+        addFerragem("dobradica", xPlaca, f.centroY + dy * f.alt, f.z * 1000, 4, 90, 34);
+      }
+    }
+    if (f.papel === "frente_gaveta") {
+      // Caixa da gaveta: cabe dentro do vão (nunca mais larga que o
+      // interior do módulo), atrás da frente.
+      const boxW = Math.max(100, Math.min(f.larg - 30, internoW - 24));
+      const boxH = Math.max(80, f.alt - 60);
+      const boxD = Math.max(120, D - 100);
+      const zCaixa = D / 2 + 2 - boxD / 2; // face da frente da caixa encostada na frente
+      const yCaixa = f.centroY;
+      const addCaixa = (papel: Painel3D["papel"], xMm: number, yMm: number, zMm: number, wMm: number, hMm: number, dMm: number, eixo: Painel3D["eixoFino"]) => {
+        caixasGaveta.push({ papel, nome: `Caixa gaveta (${f.material ?? "sem material"})`, material: f.material, x: xMm / 1000, y: yMm / 1000, z: zMm / 1000, w: wMm / 1000, h: hMm / 1000, d: dMm / 1000, espessuraMm: 12, eixoFino: eixo, inferido: true });
+      };
+      addCaixa("caixa_gaveta", f.centroX, yCaixa - boxH / 2 + 6, zCaixa, boxW, 12, boxD, "y");
+      addCaixa("caixa_gaveta", f.centroX - boxW / 2 + 6, yCaixa, zCaixa, 12, boxH, boxD, "x");
+      addCaixa("caixa_gaveta", f.centroX + boxW / 2 - 6, yCaixa, zCaixa, 12, boxH, boxD, "x");
+      addCaixa("caixa_gaveta", f.centroX, yCaixa, zCaixa - boxD / 2 + 6, boxW, boxH, 12, "z");
+      if (qtdCorredicas > 0) {
+        for (const lado of [-1, 1]) {
+          if (corredicasUsadas >= qtdCorredicas) break;
+          corredicasUsadas++;
+          addFerragem("corredica", f.centroX + lado * (boxW / 2 + 6), yCaixa, zCaixa, 12, 14, Math.max(100, boxD - 20));
+        }
+      }
+    }
+  }
+  if (qtdDobradicas > 0) notas.push(`Dobradiças nas portas (2 por porta, conforme o arquivo: ${qtdDobradicas}×)`);
+  if (qtdCorredicas > 0) notas.push(`Corrediças nas gavetas (2 por gaveta, conforme o arquivo: ${qtdCorredicas}×)`);
+  if (caixasGaveta.length) notas.push("Caixas de gaveta desenhadas atrás das frentes — visíveis no modo Interior");
 
   // O que não virou desenho vai para a legenda, com o motivo.
   for (const c of classificadas) {
@@ -493,15 +617,23 @@ export function montarModulo(mod: VisModulo, pecas: VisPart[], paredeMm: number 
   return {
     nome: mod.nome, ambiente: mod.ambiente,
     larguraMm: larguraInternaMm, larguraExternaMm: W, alturaMm: H,
+    yBaseMm: 0,
     profundidadeMm: D, profundidadeIlustrativa,
-    paineis, puxadores, semPosicao, notas,
+    paineis, puxadores, ferragens, caixasGaveta, semPosicao, notas,
     excedeParede, tipos: pecas.length,
     pecas: pecas.reduce((s, p) => s + (p.qty ?? 0), 0),
     materiais: mod.materiais,
   };
 }
 
-/** Monta todos os ambientes a partir das peças importadas. */
+/** Monta todos os ambientes a partir das peças importadas.
+ *
+ * O módulo aéreo é suspenso: ele fica acima do balcão (centralizado sobre
+ * o módulo baixo mais largo do ambiente), com a base a ALTURA_AEREO_MM do
+ * chão — nunca no piso, ao lado do balcão, como a elevação 2D esquemática
+ * faz. A altura de instalação é uma estimativa (o arquivo não informa a
+ * altura) e a tela diz isso. Sem módulo baixo no ambiente, o aéreo fica
+ * suspenso na sua posição da fileira, também a ALTURA_AEREO_MM. */
 export function montarMoveis(parts: VisPart[], paredes: Record<string, number>, hardware?: FerragemArquivo[]): MontagemAmbiente[] {
   const ambientes = agruparVisualizacao(parts);
   let offsetX = 0;
@@ -509,36 +641,88 @@ export function montarMoveis(parts: VisPart[], paredes: Record<string, number>, 
     const paredeMm = paredes[amb.ambiente] ?? null;
     const modulos: ModuloMontado[] = [];
     const semDesenho: string[] = [];
-    let x = offsetX;
+    // Monta todos primeiro (sem deslocar), para o aéreo saber onde está o
+    // balcão antes de escolher a sua posição.
+    const montados: { montado: ModuloMontado; mod: VisModulo }[] = [];
     for (const mod of amb.modulos) {
       if (!(mod.larguraMm > 0 && mod.alturaMm > 0)) { semDesenho.push(mod.nome); continue; }
       const pecasMod = parts.filter(p =>
         (p.ambiente ?? "Cozinha") === amb.ambiente &&
         (p.module ?? "Sem módulo") === mod.nome);
-      const montado = montarModulo(mod, pecasMod, paredeMm, hardware);
-      // Desloca os painéis/puxadores para a posição do módulo na cena.
-      const dx = x / 1000;
-      for (const pn of montado.paineis) pn.x += dx;
-      for (const px of montado.puxadores) px.x += dx;
-      modulos.push(montado);
+      montados.push({ montado: montarModulo(mod, pecasMod, paredeMm, hardware), mod });
+    }
+    const ehAereo = (nome: string) => /a[eé]reo/i.test(nome);
+    const baixos = montados.filter(({ montado, mod }) => !ehAereo(mod.nome) && montado.alturaMm <= 900);
+    const maisLargoBaixo = baixos.length
+      ? baixos.reduce((a, b) => (b.montado.larguraExternaMm > a.montado.larguraExternaMm ? b : a))
+      : null;
+    // Posição x de cada módulo na cena (o aéreo não ocupa lugar na fileira:
+    // ele vai para cima do balcão e não soma largura ao total).
+    const posX = new Map<ModuloMontado, number>();
+    let x = offsetX;
+    for (const { montado, mod } of montados) {
+      if (ehAereo(mod.nome)) continue;
+      posX.set(montado, x);
       x += montado.larguraExternaMm + GAP_MODULO_M * 1000;
     }
-    const totalM = modulos.length ? (x - GAP_MODULO_M * 1000 - offsetX) / 1000 : 0;
-    const alturaMaxM = modulos.length ? Math.max(...modulos.map(m => m.alturaMm)) / 1000 : 0;
-    offsetX = x + GAP_AMBIENTE_M * 1000;
+    const fimFileira = montados.filter(({ mod }) => !ehAereo(mod.nome)).length
+      ? x - GAP_MODULO_M * 1000
+      : offsetX;
+    let fimCena = fimFileira;
+    for (const { montado, mod } of montados) {
+      let x0: number;
+      if (ehAereo(mod.nome)) {
+        montado.yBaseMm = ALTURA_AEREO_MM;
+        if (maisLargoBaixo) {
+          const xb = posX.get(maisLargoBaixo.montado) ?? offsetX;
+          x0 = xb + (maisLargoBaixo.montado.larguraExternaMm - montado.larguraExternaMm) / 2;
+          montado.notas.push(`Aéreo suspenso a ${(ALTURA_AEREO_MM / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} m sobre o ${maisLargoBaixo.mod.nome} — altura de instalação estimada; o arquivo não informa a altura`);
+        } else {
+          x0 = fimFileira;
+          montado.notas.push(`Aéreo suspenso a ${(ALTURA_AEREO_MM / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} m — altura de instalação estimada; o arquivo não informa a altura`);
+        }
+        x0 = Math.max(offsetX, x0);
+      } else {
+        x0 = posX.get(montado) ?? offsetX;
+      }
+      fimCena = Math.max(fimCena, x0 + montado.larguraExternaMm);
+      // Desloca os painéis, puxadores, ferragens e caixas para a posição
+      // do módulo na cena (x da fileira, y da base suspensa).
+      const dx = x0 / 1000;
+      const dy = montado.yBaseMm / 1000;
+      for (const pn of montado.paineis) { pn.x += dx; pn.y += dy; }
+      for (const px of montado.puxadores) { px.x += dx; px.y += dy; }
+      for (const fg of montado.ferragens) { fg.x += dx; fg.y += dy; }
+      for (const cx of montado.caixasGaveta) { cx.x += dx; cx.y += dy; }
+      modulos.push(montado);
+    }
+    const totalM = modulos.length ? (fimCena - offsetX) / 1000 : 0;
+    const alturaMaxM = modulos.length ? Math.max(...modulos.map(m => (m.yBaseMm + m.alturaMm) / 1000)) : 0;
+    offsetX = fimCena + GAP_AMBIENTE_M * 1000;
     return { ambiente: amb.ambiente, paredeMm, modulos, semDesenho, totalM, alturaMaxM };
   });
 }
 
-/** Enquadra a câmera para o móvel caber inteiro na tela ao abrir o 3D. */
+/** Enquadra a câmera para o móvel caber inteiro na tela ao abrir o 3D.
+ *
+ * Ajuste pela ESFERA que envolve o móvel inteiro (largura, altura e
+ * profundidade): a distância é o raio da esfera dividido pelo seno do
+ * menor semi-ângulo de visão (vertical ou horizontal, conforme o aspecto
+ * da tela). Antes, a distância vinha só da largura e da altura, com
+ * margem fixa — em janela estreita a esfera não cabia e o móvel ficava
+ * cortado na borda inferior, mesmo a conta "cabendo" no papel (teste em
+ * produção de 6 dez 2026, reproduzido 3 vezes). A esfera garante o móvel
+ * inteiro de qualquer ângulo de órbita, em desktop, 886 px e celular. */
 export function enquadrarCamera(larguraTotalM: number, alturaMaxM: number, profundidadeM: number, fovGraus = 45, aspecto = 16 / 9): { distancia: number; alvoY: number } {
   const fov = (fovGraus * Math.PI) / 180;
-  const tanV = Math.tan(fov / 2);
-  const meioH = Math.max(0.3, alturaMaxM / 2);
-  const meioW = Math.max(0.3, larguraTotalM / 2);
-  const distV = meioH / tanV;
-  const distH = meioW / (tanV * Math.max(0.5, aspecto));
-  const distancia = Math.max(distV, distH) * 1.3 + profundidadeM;
+  const meioV = fov / 2;
+  const meioH = Math.atan(Math.tan(meioV) * Math.max(0.5, aspecto));
+  const raio = Math.sqrt(
+    Math.pow(Math.max(0.3, larguraTotalM) / 2, 2) +
+    Math.pow(Math.max(0.3, alturaMaxM) / 2, 2) +
+    Math.pow(Math.max(0.1, profundidadeM) / 2, 2),
+  );
+  const distancia = (raio / Math.sin(Math.min(meioV, meioH))) * 1.15;
   return { distancia, alvoY: Math.max(0.5, alturaMaxM * 0.45) };
 }
 

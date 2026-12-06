@@ -1,8 +1,9 @@
 // Teste da aba ativa do projeto (src/lib/abas.ts) — roda em Node puro
-// (o acesso ao sessionStorage fica no componente).
+// (o acesso ao localStorage fica nas funções lerAbaSalva/salvarAba, com o
+// storage injetável para testes; o componente usa o localStorage real).
 // Compilar: npx tsc src/lib/test-abas.ts src/lib/abas.ts --outDir /tmp/abas-teste --module commonjs --target es2020 --skipLibCheck
 // Rodar: node /tmp/abas-teste/test-abas.js
-import { chaveAbaProjeto, abaInicialProjeto, ABAS_PROJETO } from "./abas";
+import { chaveAbaProjeto, abaInicialProjeto, ABAS_PROJETO, lerAbaSalva, salvarAba } from "./abas";
 
 let ok = 0, fail = 0;
 function check(nome: string, cond: boolean, extra?: unknown) {
@@ -36,6 +37,26 @@ check("aba vazia cai para a etapa", abaInicialProjeto("lead", "") === "visao");
 
 // 5 · Todas as abas da lista são válidas como guardadas.
 check("todas as abas do projeto são aceitas", ABAS_PROJETO.every(a => abaInicialProjeto("lead", a) === a), ABAS_PROJETO);
+
+// 6 · Persistência (localStorage): guardar e reler, por projeto — é o
+// que o reload usa para voltar na aba ativa. O localStorage sobrevive
+// ao reload em outra aba e ao reinício do navegador; o sessionStorage
+// não sobreviveu no teste em produção de 6 dez 2026.
+const fake = (() => {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } };
+})();
+salvarAba("proj-1", "importar", fake);
+check("guardar e reler a aba", lerAbaSalva("proj-1", fake) === "importar");
+check("projeto sem aba guardada lê null", lerAbaSalva("proj-2", fake) === null);
+salvarAba("proj-2", "arquivos", fake);
+check("aba de um projeto não vaza para outro", lerAbaSalva("proj-1", fake) === "importar" && lerAbaSalva("proj-2", fake) === "arquivos");
+check("aba guardada volta na abertura (importar)", abaInicialProjeto("aprovado", lerAbaSalva("proj-1", fake)) === "importar");
+// Storage que estoura não quebra nada (retorna null / não faz nada).
+const quebrado = { getItem: (_k: string): string | null => { throw new Error("sem storage"); }, setItem: (_k: string, _v: string): void => { throw new Error("sem storage"); } };
+check("ler com storage quebrado retorna null", lerAbaSalva("proj-1", quebrado) === null);
+salvarAba("proj-1", "importar", quebrado);
+check("salvar com storage quebrado não estoura", true);
 
 console.log(`\n${ok} ok, ${fail} falhou(ram)`);
 process.exit(fail ? 1 : 0);
