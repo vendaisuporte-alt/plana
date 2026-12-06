@@ -13,7 +13,8 @@
 //   a altura). Sem lateral, a maior peça que não seja fundo: o fundo de
 //   um balcão é mais largo que alto (1196 × 716) e a maior dimensão dele
 //   é a largura, não a altura. Os módulos ficam lado a lado na parede
-//   do ambiente.
+//   do ambiente — salvo o aéreo, que fica suspenso acima do balcão
+//   (ALTURA_AEREO_MM), como no 3D.
 // - Blocos 3D: o mesmo módulo desenhado como caixa isométrica. A
 //   profundidade é só visual (o arquivo não informa a profundidade) e a
 //   tela deixa isso claro — nunca é apresentada como medida real.
@@ -21,6 +22,11 @@
 //   de que falta medida, em vez de um retângulo inventado.
 
 import { larguraModulo } from "./alertas";
+
+/** Altura da base de um módulo aéreo em relação ao chão (mm): o arquivo
+ * não informa a altura de instalação — é uma estimativa, e a tela diz
+ * isso. Um aéreo fica suspenso acima do balcão, nunca no piso. */
+export const ALTURA_AEREO_MM = 1450;
 
 export type VisPart = {
   name: string;
@@ -144,28 +150,53 @@ const SVG_W = 760;
 const GAP_PX = 10;
 const PAREDE_H_PX = 26;
 
-/** Posiciona os módulos lado a lado na elevação, na mesma escala. */
+/** Posiciona os módulos lado a lado na elevação, na mesma escala.
+ *
+ * O módulo aéreo NÃO fica no piso: ele é suspenso acima do balcão
+ * (centralizado sobre o módulo baixo mais largo do ambiente), com a base
+ * a ALTURA_AEREO_MM do chão — a mesma regra do 3D. Antes, a elevação o
+ * desenhava no piso, ao lado do balcão, como se fosse mais um módulo
+ * baixo. A altura de instalação é uma estimativa (o arquivo não informa
+ * a altura) e a tela diz isso. O total da elevação soma só os módulos do
+ * piso — o aéreo não ocupa largura de parede. */
 export function layoutElevacao(amb: VisAmbiente, paredeMm?: number | null): LayoutElevacao {
   const desenhaveis = amb.modulos.filter(m => m.larguraMm > 0 && m.alturaMm > 0);
-  const totalMm = desenhaveis.reduce((s, m) => s + m.larguraMm, 0);
-  const alturaMaxMm = desenhaveis.length ? Math.max(...desenhaveis.map(m => m.alturaMm)) : 0;
+  const ehAereo = (nome: string) => /a[eé]reo/i.test(nome);
+  const noPiso = desenhaveis.filter(m => !ehAereo(m.nome));
+  const aereos = desenhaveis.filter(m => ehAereo(m.nome));
+  const totalMm = noPiso.reduce((s, m) => s + m.larguraMm, 0);
+  const alturaPisoMm = noPiso.length ? Math.max(...noPiso.map(m => m.alturaMm)) : 0;
+  const alturaAereoMm = aereos.length ? Math.max(...aereos.map(m => ALTURA_AEREO_MM + m.alturaMm)) : 0;
+  const alturaMaxMm = Math.max(alturaPisoMm, alturaAereoMm);
   const larguraAlvo = Math.max(totalMm, paredeMm ?? 0, 1);
-  const escala = (SVG_W - GAP_PX * Math.max(0, desenhaveis.length - 1)) / larguraAlvo;
+  const escala = (SVG_W - GAP_PX * Math.max(0, noPiso.length - 1)) / larguraAlvo;
   const height = Math.max(40, Math.round(alturaMaxMm * escala));
   let x = 0;
-  const modulos: RetanguloModulo[] = desenhaveis.map(m => {
-    const w = Math.max(2, Math.round(m.larguraMm * escala));
-    const h = Math.max(2, Math.round(m.alturaMm * escala));
-    const r: RetanguloModulo = {
-      nome: m.nome, x, y: height - h, w, h,
-      larguraMm: m.larguraMm, alturaMm: m.alturaMm,
-      tipos: m.tipos, pecas: m.pecas, materiais: m.materiais,
-      semMedida: m.semMedida,
-      excedeParede: paredeMm != null && paredeMm > 0 && m.larguraMm > paredeMm,
-    };
-    x += w + GAP_PX;
-    return r;
+  const modulos: RetanguloModulo[] = [];
+  const retangulo = (m: VisModulo, rx: number, ry: number): RetanguloModulo => ({
+    nome: m.nome, x: rx, y: ry,
+    w: Math.max(2, Math.round(m.larguraMm * escala)),
+    h: Math.max(2, Math.round(m.alturaMm * escala)),
+    larguraMm: m.larguraMm, alturaMm: m.alturaMm,
+    tipos: m.tipos, pecas: m.pecas, materiais: m.materiais,
+    semMedida: m.semMedida,
+    excedeParede: paredeMm != null && paredeMm > 0 && m.larguraMm > paredeMm,
   });
+  for (const m of noPiso) {
+    const r = retangulo(m, x, height - Math.round(m.alturaMm * escala));
+    modulos.push(r);
+    x += r.w + GAP_PX;
+  }
+  // Aéreo suspenso sobre o módulo baixo mais largo (o balcão).
+  const maisLargo = noPiso.length ? noPiso.reduce((a, b) => (b.larguraMm > a.larguraMm ? b : a)) : null;
+  const baseMaisLargo = maisLargo ? modulos.find(r => r.nome === maisLargo.nome) : undefined;
+  for (const m of aereos) {
+    const w = Math.max(2, Math.round(m.larguraMm * escala));
+    const xAereo = baseMaisLargo ? baseMaisLargo.x + (baseMaisLargo.w - w) / 2 : 0;
+    const r = retangulo(m, Math.max(0, Math.round(xAereo)), height - Math.round((ALTURA_AEREO_MM + m.alturaMm) * escala));
+    modulos.push(r);
+  }
+  modulos.sort((a, b) => a.x - b.x || a.y - b.y);
   return {
     width: SVG_W, height, escala, modulos,
     paredeMm: paredeMm ?? null,

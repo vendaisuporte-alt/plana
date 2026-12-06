@@ -7,13 +7,15 @@ import type { FerragemArquivo } from "@/lib/montagem3d";
 // Visualização do projeto importado (Projetista leitor): desenho
 // esquemático a partir das peças que vieram do arquivo exportado —
 // elevação 2D por ambiente, vista em blocos 3D e modo 3D (orbitar/zoom),
-// que MONTA o móvel: carcaça, portas com puxadores, prateleiras e fundo,
-// com as medidas reais do arquivo e texturas a partir do nome do material.
-// O arquivo não traz o modelo 3D nem a cor exata — o 3D é uma montagem
-// fiel a partir dos dados do arquivo, e a tela diz isso. A largura do
-// módulo é estimada pela moda das peças (a mesma regra dos alertas), a
-// altura é a maior peça do módulo e a profundidade vem da lateral do
-// arquivo (sem lateral, é ilustrativa).
+// que MONTA o móvel: carcaça, portas com puxadores, prateleiras, caixas
+// de gaveta, dobradiças e corrediças, com as medidas reais do arquivo e
+// texturas a partir do nome do material. O aéreo fica suspenso acima do
+// balcão na elevação e no 3D (a altura de instalação é estimada — o
+// arquivo não informa). O arquivo não traz o modelo 3D nem a cor exata —
+// o 3D é uma montagem fiel a partir dos dados do arquivo, e a tela diz
+// isso. A largura do módulo é estimada pela moda das peças (a mesma
+// regra dos alertas), a altura é a maior peça do módulo e a profundidade
+// vem da lateral do arquivo (sem lateral, é ilustrativa).
 //
 // Tela estreita: os SVGs usam viewBox e ocupam 100% da largura do
 // cartão (limitados à largura natural), então o desenho inteiro sempre
@@ -45,7 +47,7 @@ export default function VisualizacaoProjeto({ parts, paredes, hardware }: { part
   const escala = escalaParaContainer(larguraCaixa, 760);
   const resumo = resumoPecas(parts);
   return <div ref={caixaRef}>
-    <p className="m">O 3D monta o móvel a partir das peças do arquivo — carcaça, portas com puxadores, prateleiras e fundo — com as medidas reais. As cores e texturas são aproximações do nome do material: o arquivo traz lista de peças, não o modelo 3D nem a cor exata. A largura do módulo é estimada pelas peças horizontais do arquivo e pode diferir em poucos milímetros da elevação 2D; a profundidade vem da lateral do arquivo (sem lateral, é ilustrativa).</p>
+    <p className="m">O 3D monta o móvel a partir das peças do arquivo — carcaça, portas com puxadores, prateleiras, caixas de gaveta, dobradiças e corrediças — com as medidas reais. O aéreo fica suspenso acima do balcão (a altura de instalação, 1,45 m, é uma estimativa: o arquivo não informa a altura). As cores e texturas são aproximações do nome do material: o arquivo traz lista de peças, não o modelo 3D nem a cor exata. A largura do módulo é estimada pelas peças horizontais do arquivo e pode diferir em poucos milímetros da elevação 2D; a profundidade vem da lateral do arquivo (sem lateral, é ilustrativa).</p>
     <p className="m">{resumo.texto} no arquivo.</p>
     <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
       <button className={vista === "elevacao" ? "btn" : "btn s"} onClick={() => setVista("elevacao")} aria-pressed={vista === "elevacao"}>Elevação 2D</button>
