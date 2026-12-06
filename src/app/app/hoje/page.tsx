@@ -5,8 +5,9 @@ import { db } from "@/lib/browser";
 import { STAGES, brl } from "@/lib/pricing";
 import { useOrg } from "@/lib/useOrg";
 import { Skeleton } from "@/components/ui";
-import { Fluxo, hoje, num, soma, dataCaixa, atrasado } from "@/lib/gestao";
+import { Fluxo, num, soma, dataCaixa } from "@/lib/gestao";
 import { estadoPrazo, hojeLocal, relevanteNoHoje, fmtDataBR, type EstadoPrazo } from "@/lib/prazos";
+import { montarAtencao } from "@/lib/lembretes";
 import SeloPrazo from "@/components/SeloPrazo";
 
 // Fase UX, passo 2: tela "Hoje" como casa do usuário — o que pede atenção,
@@ -24,7 +25,7 @@ const NEXT: Record<string, { t: string; d: string }> = {
 export default function Hoje() {
   const { org, ready } = useOrg();
   const [ps, setPs] = useState<any[] | null>(null); const [fl, setFl] = useState<Fluxo[]>([]);
-  const [cs, setCs] = useState<any[]>([]); const [err, setErr] = useState("");
+  const [cs, setCs] = useState<any[]>([]); const [ct, setCt] = useState<any[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { if (!org) return; (async () => {
     // Sem a migration 0016 a coluna delivery_date não existe e a consulta
     // com ela falha — cai para a consulta antiga (só a desejada) e a tela
@@ -33,31 +34,36 @@ export default function Hoje() {
     if (a.error && a.error.message.includes("delivery_date")) {
       a = await db().from("projects").select("id,title,name,stage,value,due_date,contact_id,contacts(name)").eq("org_id", org).order("created_at", { ascending: false });
     }
-    const [b, c] = await Promise.all([
+    const [b, c, d] = await Promise.all([
       db().from("v_fluxo").select("*").eq("org_id", org),
-      db().from("purchase_orders").select("id,item,prazo,status").eq("org_id", org).neq("status", "recebido"),
+      db().from("purchase_orders").select("id,item,prazo,status,suppliers(name),projects(title,name)").eq("org_id", org).neq("status", "recebido"),
+      // Contratos por projeto, para o lembrete "contrato sem assinar".
+      // Se a consulta falhar, ct fica null e o lembrete some (um falso
+      // "sem contrato" seria pior que o silêncio) — ver lembretes.ts.
+      db().from("contracts").select("project_id,status").eq("org_id", org),
     ]);
-    const bad = [a, b, c].find(x => x.error); setErr(bad?.error?.message ?? "");
-    setPs(a.data ?? []); setFl((b.data ?? []) as Fluxo[]); setCs(c.data ?? []);
+    const bad = [a, b, c, d].find(x => x.error); setErr(bad?.error?.message ?? "");
+    setPs(a.data ?? []); setFl((b.data ?? []) as Fluxo[]); setCs(c.data ?? []); setCt(d.error ? null : (d.data ?? []));
   })(); }, [org]);
 
-  const hojeD = hoje();
-  const atencao = useMemo(() => {
-    const out: { t: string; h: string; cor: "r" | "y" }[] = [];
-    const vencRec = fl.filter(f => f.kind === "entrada" && !f.pago_em && atrasado(f));
-    const vencPag = fl.filter(f => f.kind === "saida" && !f.pago_em && atrasado(f));
-    if (vencRec.length) out.push({ t: `${vencRec.length} recebimento(s) vencido(s): ${brl(soma(vencRec, f => num(f.valor)))}`, h: "/app/gestao/financeiro", cor: "r" });
-    if (vencPag.length) out.push({ t: `${vencPag.length} conta(s) a pagar vencida(s): ${brl(soma(vencPag, f => num(f.valor)))}`, h: "/app/gestao/financeiro", cor: "r" });
-    const atr = cs.filter(c => c.prazo && c.prazo < hojeD);
-    if (atr.length) out.push({ t: `${atr.length} compra(s) com entrega atrasada`, h: "/app/gestao/compras", cor: "y" });
-    return out;
-  }, [fl, cs, hojeD]);
+  // "Hoje" em data LOCAL (hojeLocal), nunca UTC: o hoje() de gestao usa
+  // toISOString() e, no fuso -03, viraria o dia seguinte depois das 21h.
+  const hojeD = hojeLocal();
+  // "Atenção agora" é o resumo de TODOS os lembretes (src/lib/lembretes.ts):
+  // prazos em atraso/alerta, contas e recebimentos vencidos, entregas de
+  // fornecedor atrasadas e contratos sem assinar. Antes os prazos não
+  // entravam aqui — o cabeçalho dizia "Nada urgente por aqui." mesmo com
+  // um projeto em atraso na seção "Prazos" logo abaixo (bug do teste do
+  // PR #36). Os prazos entram como resumo; o detalhe por projeto continua
+  // na seção "Prazos", sem card duplicado.
+  const atencao = useMemo(() => montarAtencao({
+    projetos: ps ?? [], contratos: ct, compras: cs, fluxo: fl, hoje: hojeD,
+  }), [ps, ct, cs, fl, hojeD]);
 
   const proximos = useMemo(() => (ps ?? []).filter(p => (p.stage ?? "lead") !== "posvenda").slice(0, 5), [ps]);
   // Prazos: só o relevante entra no Hoje — em atraso primeiro, depois em
   // alerta. No prazo, entregue e sem data não aparecem aqui.
   const prazos = useMemo(() => {
-    const hojeD = hojeLocal();
     return (ps ?? []).map(p => ({ p, e: estadoPrazo({ planejada: p.delivery_date ?? null, desejada: p.due_date ?? null, stage: p.stage }, hojeD) }))
       .filter((x): x is { p: any; e: Extract<EstadoPrazo, { estado: "atraso" | "alerta" }> } => relevanteNoHoje(x.e))
       .sort((a, b) => {
@@ -65,7 +71,7 @@ export default function Hoje() {
         // Atraso: o mais atrasado primeiro; alerta: o mais perto primeiro.
         return a.e.estado === "atraso" ? b.e.dias - a.e.dias : a.e.dias - b.e.dias;
       });
-  }, [ps]);
+  }, [ps, hojeD]);
   const agenda = useMemo(() => {
     const itens: { t: string; h: string }[] = [];
     (ps ?? []).filter(p => p.due_date === hojeD).forEach(p => itens.push({ t: `Prazo do projeto "${p.name ?? p.title}"`, h: `/app/projetos/${p.id}` }));
@@ -82,10 +88,10 @@ export default function Hoje() {
 
     <div className="card"><h3>Atenção agora</h3>
       {!atencao.length && <p className="m">Nada pendente. Tudo em dia.</p>}
-      {atencao.map((a, i) => <p key={i} style={{ margin: "4px 0" }}><span className={`tag ${a.cor}`}>{a.cor === "r" ? "urgente" : "atenção"}</span> <Link className="lnk" href={a.h}>{a.t}</Link></p>)}
+      {atencao.map((a) => <p key={a.id} style={{ margin: "4px 0" }}><span className={`tag ${a.cor}`}>{a.cor === "r" ? "urgente" : "atenção"}</span> <Link className="lnk" href={a.href}>{a.titulo}</Link>{a.detalhe ? <span className="m"> · {a.detalhe}</span> : null}</p>)}
     </div>
 
-    <div className="card"><h3>Prazos</h3>
+    <div className="card" id="prazos"><h3>Prazos</h3>
       {!prazos.length && <p className="m">Nenhum prazo em alerta ou atraso.</p>}
       {prazos.map(({ p, e }) => <p key={p.id} style={{ margin: "8px 0" }}><SeloPrazo estado={e} />{" "}
         <Link className="lnk" href={`/app/projetos/${p.id}`}>{p.name ? `${p.name} — ${p.title}` : `${p.contacts?.name ?? "Sem cliente"} — ${p.title}`}</Link>{" "}

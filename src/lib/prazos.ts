@@ -72,6 +72,15 @@ export function estadoPrazo(
   return { estado: "no-prazo", data, origem, dias };
 }
 
+/** Quantos dias uma data "YYYY-MM-DD" está vencida em relação a hoje
+ *  (0 quando ainda não venceu). Usado pelos lembretes de fornecedor e
+ *  de contas — vencimento de pagamento NÃO é entrega, mas o cálculo de
+ *  "quantos dias de atraso" é o mesmo. */
+export function diasDeAtraso(data: string, hoje: string = hojeLocal()): number {
+  const d = diasEntre(hoje, data);
+  return d < 0 ? -d : 0;
+}
+
 /** "2026-12-20" -> "20/12/2026". Formatação manual: new Date() com
  *  string "YYYY-MM-DD" é meia-noite UTC e, no fuso -03, viraria 19/12. */
 export function fmtDataBR(data: string): string {
