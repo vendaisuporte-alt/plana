@@ -3,11 +3,11 @@ import { useEffect, useMemo, useState } from "react";
 import { db } from "@/lib/browser";
 import { useGestaoOrg } from "@/lib/useGestaoOrg";
 import { Drawer, Skeleton, useToast } from "@/components/ui";
-import { Fluxo, hoje, num, dataCaixa, dataBR, atrasado, diasEntre, FORMAS, brl2 } from "@/lib/gestao";
+import { Fluxo, hoje, num, round2, dataCaixa, dataBR, atrasado, diasEntre, FORMAS, brl2 } from "@/lib/gestao";
 import { hojeLocal } from "@/lib/prazos";
 import { rotuloProjeto } from "@/lib/lembretes";
 import {
-  faixaDoPeriodo, resumoPeriodo, aReceber, aPagar, previsaoFaturamento,
+  faixaDoPeriodo, emFaixaCaixa, somarValores, mesDaData, resumoPeriodo, aReceber, aPagar, previsaoFaturamento,
   resumoSaude, type PeriodoFiltro,
 } from "@/lib/financeiro-inteligente";
 
@@ -23,9 +23,15 @@ export default function Financeiro() {
   const [perFim, setPerFim] = useState(() => hojeLocal());
   const load = () => db().from("v_fluxo").select("*").eq("org_id", org!).order("data", { ascending: false }).then(r => setL((r.data ?? []) as Fluxo[]));
   useEffect(() => { if (!org) return; load(); db().from("projects").select("id,title,name").eq("org_id", org).order("created_at", { ascending: false }).then(r => setPrj(r.data ?? [])); }, [org]);
-  const lista = useMemo(() => (l ?? []).filter(x => tab === "todos" ? true : tab === "atrasados" ? !x.pago_em && atrasado(x) : tab === "a_receber" ? x.kind === "entrada" && !x.pago_em : x.kind === "saida" && !x.pago_em), [l, tab]);
   const hLocal = hojeLocal();
   const faixa = useMemo(() => faixaDoPeriodo(periodo, hLocal, { inicio: perIni, fim: perFim }), [periodo, hLocal, perIni, perFim]);
+  const lista = useMemo(() => (l ?? []).filter(x =>
+    // O livro-razão respeita o período selecionado — a mesma faixa do
+    // filtro único (achado do teste de 6 dez 2026: em "Dia" ele
+    // listava as 20 linhas, incluindo parcelas de abril/2027). A data
+    // usada é a de caixa (pago_em quando pago, vencimento quando a
+    // vencer); as abas continuam valendo dentro do período.
+    emFaixaCaixa(x, faixa) && (tab === "todos" ? true : tab === "atrasados" ? !x.pago_em && atrasado(x) : tab === "a_receber" ? x.kind === "entrada" && !x.pago_em : x.kind === "saida" && !x.pago_em)), [l, tab, faixa]);
   const fluxo = l ?? [];
   const saude = useMemo(() => resumoSaude(fluxo, hLocal), [l, hLocal]);
   const hist = useMemo(() => resumoPeriodo(fluxo, faixa), [l, faixa]);
@@ -33,7 +39,7 @@ export default function Financeiro() {
   const prev90 = useMemo(() => previsaoFaturamento(fluxo, hLocal, 90), [l, hLocal]);
   const rec = useMemo(() => aReceber(fluxo, faixa, hLocal), [l, faixa, hLocal]);
   const pag = useMemo(() => aPagar(fluxo, faixa, hLocal), [l, faixa, hLocal]);
-  const saldoCaixa = useMemo(() => fluxo.reduce((s, x) => s + (x.pago_em ? (x.kind === "entrada" ? num(x.valor) : -num(x.valor)) : 0), 0), [l]);
+  const saldoCaixa = useMemo(() => somarValores(fluxo.filter(x => x.pago_em).map(x => x.kind === "entrada" ? num(x.valor) : -num(x.valor))), [l]);
   const nomeProjeto = (id: string | null) => { const p = prj.find(x => x.id === id); return p ? rotuloProjeto(p) : "Avulso"; };
   async function save() {
     const r = await db().from("fin_entries").insert({ org_id: org, descricao: f.descricao, kind: f.kind, valor: num(f.valor), vencimento: f.vencimento || null, project_id: f.project_id || null, pago_em: null, forma: f.forma || null });
@@ -91,7 +97,13 @@ export default function Financeiro() {
           </div>)}</div></>}
       <div className="sec">A pagar · no prazo e em atraso</div>
       {pag.atraso.qtd === 0 && pag.noPrazo.qtd === 0
-        ? <p className="m">Nada a pagar.</p>
+        ? <>
+          <p>Em atraso: <b>{brl2(0)}</b> · 0 contas</p>
+          <p>No prazo neste período: <b>{brl2(0)}</b> · 0 contas</p>
+          {pag.proximo
+            ? <p>Próximo vencimento: <b>{dataBR(pag.proximo.vencimento)}</b> — <b>{brl2(pag.proximo.total)}</b> · {pag.proximo.qtd === 1 ? "1 conta" : `${pag.proximo.qtd} contas`} <button className="s" onClick={() => { const m = mesDaData(pag.proximo!.vencimento); setPerIni(m.inicio); setPerFim(m.fim); setPeriodo("periodo"); }}>Ver em {pag.proximo.vencimento.slice(5, 7)}/{pag.proximo.vencimento.slice(0, 4)}</button></p>
+            : <p className="m">Nada a pagar.</p>}
+        </>
         : <>
           {pag.atraso.qtd > 0 && <>
             <p>Em atraso: <b>{brl2(pag.atraso.total)}</b> · {pag.atraso.qtd === 1 ? "1 conta" : `${pag.atraso.qtd} contas`} · maior atraso: {pag.atraso.maiorAtraso === 1 ? "1 dia" : `${pag.atraso.maiorAtraso} dias`}</p>
@@ -114,6 +126,7 @@ export default function Financeiro() {
         </>}
     </>}
     <div className="sec">Lançamentos</div>
+    <p className="m">Do período selecionado ({dataBR(faixa.inicio)} a {dataBR(faixa.fim)}) · parcelas de contrato, lançamentos avulsos e compras.</p>
     <label className="filtro">Mostrar
       <select value={tab} onChange={e => setTab(e.target.value as typeof tab)} aria-label="Filtrar lançamentos">
         {([["todos", "Todos"], ["atrasados", "Atrasados"], ["a_receber", "A receber"], ["a_pagar", "A pagar"]] as const).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -124,7 +137,7 @@ export default function Financeiro() {
     <div className="cards">{lista.map(x => <div key={x.origem + x.id} className="card">
       <b>{x.descricao}</b>
       <span className="m">{x.kind === "entrada" ? "Entrada" : "Saída"} · {dataBR(dataCaixa(x))}{x.forma ? ` · ${x.forma}` : ""} · {x.origem === "lancamento" ? "Avulso" : x.origem === "recebimento" ? "Parcela de contrato" : "Compra"}</span>
-      <span style={{ color: x.kind === "entrada" ? "#33604a" : "#a83a2e", fontWeight: 600 }}>{x.kind === "entrada" ? "+" : "−"} {brl2(num(x.valor))}</span>
+      <span style={{ color: x.kind === "entrada" ? "#33604a" : "#a83a2e", fontWeight: 600 }}>{x.kind === "entrada" ? "+" : "−"} {brl2(round2(num(x.valor)))}</span>
       <span>{x.pago_em ? <span className="tag g">pago {dataBR(x.pago_em.slice(0, 10))}</span> : atrasado(x) ? <span className="tag r">{diasEntre(dataCaixa(x), hoje())} dias</span> : <span className="tag y">a vencer</span>}</span>
       {!x.pago_em && x.origem === "lancamento" && <button className="s" onClick={() => pago(x)}>Marcar pago</button>}
       {x.origem === "lancamento" && <button className="s" onClick={() => exclui(x)}>Excluir</button>}

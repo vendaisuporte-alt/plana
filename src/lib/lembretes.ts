@@ -15,6 +15,7 @@
 // detalhe por projeto continua na seção "Prazos" — sem card duplicado.
 import { estadoPrazo, diasDeAtraso, hojeLocal } from "./prazos";
 import { brl } from "./pricing";
+import { round2 } from "./gestao";
 
 export type Lembrete = {
   id: string;
@@ -176,6 +177,11 @@ export function vencidoFluxo(f: FluxoLembrete, hoje: string = hojeLocal()): bool
  * Resumo do financeiro vencido: contas a pagar e recebimentos com
  * vencimento passado e sem pagamento registrado. Devolve quantidade,
  * total e o maior atraso em dias (0 quando não há nada vencido).
+ * O total soma cada linha JÁ arredondada para 2 casas (round2) —
+ * mesma regra do Financeiro inteligente (src/lib/financeiro-inteligente.ts,
+ * somarValores): o total exibido precisa ser a soma dos valores
+ * exibidos, para o Hoje e o Financeiro nunca divergirem nem 2 centavos
+ * (achado do teste de 6 dez 2026: 3 × 13.427,275).
  */
 export function resumoFinanceiro(
   fluxo: FluxoLembrete[],
@@ -189,10 +195,10 @@ export function resumoFinanceiro(
     for (const f of fluxo) {
       if (f.kind !== kind || !vencidoFluxo(f, hoje)) continue;
       qtd++;
-      total += Number(f.valor) || 0;
+      total += round2(Number(f.valor) || 0);
       maiorAtraso = Math.max(maiorAtraso, diasDeAtraso(f.vencimento, hoje));
     }
-    return { qtd, total, maiorAtraso };
+    return { qtd, total: round2(total), maiorAtraso };
   };
   return { contas: resumo("saida"), recebimentos: resumo("entrada") };
 }
