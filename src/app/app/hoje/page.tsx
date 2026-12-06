@@ -5,9 +5,10 @@ import { db } from "@/lib/browser";
 import { STAGES, brl } from "@/lib/pricing";
 import { useOrg } from "@/lib/useOrg";
 import { Skeleton } from "@/components/ui";
-import { Fluxo, num, soma, dataCaixa } from "@/lib/gestao";
+import { Fluxo, num, soma } from "@/lib/gestao";
 import { estadoPrazo, hojeLocal, relevanteNoHoje, fmtDataBR, type EstadoPrazo } from "@/lib/prazos";
-import { montarAtencao } from "@/lib/lembretes";
+import { montarAtencao, rotuloProjeto, resumoHoje } from "@/lib/lembretes";
+import { montarAgenda } from "@/lib/agenda";
 import SeloPrazo from "@/components/SeloPrazo";
 
 // Fase UX, passo 2: tela "Hoje" como casa do usuário — o que pede atenção,
@@ -72,42 +73,43 @@ export default function Hoje() {
         return a.e.estado === "atraso" ? b.e.dias - a.e.dias : a.e.dias - b.e.dias;
       });
   }, [ps, hojeD]);
-  const agenda = useMemo(() => {
-    const itens: { t: string; h: string }[] = [];
-    (ps ?? []).filter(p => p.due_date === hojeD).forEach(p => itens.push({ t: `Prazo do projeto "${p.name ?? p.title}"`, h: `/app/projetos/${p.id}` }));
-    fl.filter(f => !f.pago_em && dataCaixa(f) === hojeD).slice(0, 4).forEach(f => itens.push({ t: `${f.kind === "entrada" ? "Receber" : "Pagar"}: ${f.descricao} (${brl(num(f.valor))})`, h: "/app/gestao/financeiro" }));
-    return itens;
-  }, [ps, fl, hojeD]);
+  // Agenda de hoje (src/lib/agenda.ts): prazos de projeto que vencem
+  // hoje + financeiro de hoje, deduplicado e identificado. Antes, as 3
+  // cópias idênticas do cronograma no banco viravam 3 linhas iguais sem
+  // dizer de qual projeto, com link para o Financeiro genérico — e a
+  // ordem variava entre carregamentos (achado do teste de 6 dez 2026).
+  const agenda = useMemo(() => montarAgenda({ projetos: ps ?? [], fluxo: fl, hoje: hojeD }), [ps, fl, hojeD]);
 
   if (!ready || !ps) return <div className="w"><Skeleton lines={5} /></div>;
   const dataHoje = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   return <div className="w">
-    <div className="ph"><div><h1>Hoje</h1><p style={{ textTransform: "capitalize" }}>{dataHoje} · {atencao.length ? `${atencao.length} ${atencao.length === 1 ? "item pede" : "itens pedem"} a sua atenção` : "Nada urgente por aqui."}</p></div>
+    <div className="ph"><div><h1>Hoje</h1><p style={{ textTransform: "capitalize" }}>{dataHoje} · {resumoHoje({ n: atencao.length, erro: !!err })}</p></div>
       <Link href="/app/projetos/novo" className="btn">+ Novo projeto</Link></div>
     {err && <p className="err">Erro ao carregar: {err}</p>}
 
     <div className="card"><h3>Atenção agora</h3>
-      {!atencao.length && <p className="m">Nada pendente. Tudo em dia.</p>}
-      {atencao.map((a) => <p key={a.id} style={{ margin: "4px 0" }}><span className={`tag ${a.cor}`}>{a.cor === "r" ? "urgente" : "atenção"}</span> <Link className="lnk" href={a.href}>{a.titulo}</Link>{a.detalhe ? <span className="m"> · {a.detalhe}</span> : null}</p>)}
+      {err ? <p className="m">Não foi possível verificar as pendências — recarregue a página.</p>
+        : !atencao.length ? <p className="m">Nada pendente. Tudo em dia.</p>
+        : atencao.map((a) => <p key={a.id} style={{ margin: "4px 0" }}><span className={`tag ${a.cor}`}>{a.cor === "r" ? "urgente" : "atenção"}</span> <Link className="lnk" href={a.href}>{a.titulo}</Link>{a.detalhe ? <span className="m"> · {a.detalhe}</span> : null}</p>)}
     </div>
 
     <div className="card" id="prazos"><h3>Prazos</h3>
       {!prazos.length && <p className="m">Nenhum prazo em alerta ou atraso.</p>}
       {prazos.map(({ p, e }) => <p key={p.id} style={{ margin: "8px 0" }}><SeloPrazo estado={e} />{" "}
-        <Link className="lnk" href={`/app/projetos/${p.id}`}>{p.name ? `${p.name} — ${p.title}` : `${p.contacts?.name ?? "Sem cliente"} — ${p.title}`}</Link>{" "}
-        <span className="m">· entrega {e.origem === "planejada" ? "planejada" : "desejada (cliente)"} em {fmtDataBR(e.data)}</span></p>)}
+        <Link className="lnk" href={`/app/projetos/${p.id}`}>{rotuloProjeto(p)}</Link>{" "}
+        <span className="m">· {p.contacts?.name ? `${p.contacts.name} · ` : ""}entrega {e.origem === "planejada" ? "planejada" : "desejada (cliente)"} em {fmtDataBR(e.data)}</span></p>)}
     </div>
 
     <div className="card"><h3>Próximos passos</h3>
       {!proximos.length && <p className="m">Nenhum projeto em andamento.</p>}
-      {proximos.map(p => <p key={p.id} style={{ margin: "8px 0" }}><b>{p.name ? `${p.name} — ${p.title}` : `${p.contacts?.name ?? "Sem cliente"} — ${p.title}`}</b><br />
+      {proximos.map(p => <p key={p.id} style={{ margin: "8px 0" }}><b>{rotuloProjeto(p)}</b>{p.contacts?.name ? <span className="m"> · {p.contacts.name}</span> : null}<br />
         <span className="m">{NEXT[p.stage ?? "lead"]?.t} · {STAGES.find(s => s[0] === p.stage)?.[1] ?? p.stage}</span>{" "}
         <Link className="lnk" href={`/app/projetos/${p.id}`}>Abrir →</Link></p>)}
     </div>
 
     <div className="card"><h3>Agenda de hoje</h3>
       {!agenda.length && <p className="m">Nada agendado para hoje.</p>}
-      {agenda.map((a, i) => <p key={i} style={{ margin: "4px 0" }}><Link className="lnk" href={a.h}>{a.t}</Link></p>)}
+      {agenda.map((a) => <p key={a.id} style={{ margin: "4px 0" }}><Link className="lnk" href={a.href}>{a.titulo}</Link>{a.detalhe ? <span className="m"> · {a.detalhe}</span> : null}</p>)}
     </div>
 
     <div className="card"><h3>Funil</h3>

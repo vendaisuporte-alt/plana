@@ -1,7 +1,7 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { db } from "@/lib/browser";
 import { STAGES, brl } from "@/lib/pricing";
 import { moveStage } from "@/lib/stage";
@@ -9,8 +9,16 @@ import { useOrg } from "@/lib/useOrg";
 import Project from "@/components/Project";
 import { Skeleton, useToast } from "@/components/ui";
 
+// useSearchParams exige Suspense no App Router (pré-render estático) —
+// mesmo padrão de novo/page.tsx. O ?aba= permite a um link pedir a aba
+// (ex.: o lembrete "Contrato sem assinar" do Hoje abre a aba Contrato).
 export default function ProjetoPage() {
+  return <Suspense fallback={<div className="w"><Skeleton lines={5} /></div>}><ProjetoPageConteudo /></Suspense>;
+}
+
+function ProjetoPageConteudo() {
   const toast = useToast();
+  const sp = useSearchParams();
   const { id } = useParams<{ id: string }>(); const { org } = useOrg(); const [p, setP] = useState<any>(null); const [err, setErr] = useState(""); const [moving, setMoving] = useState(false);
   const load = useCallback(async () => {
     if (!org) return;
@@ -37,6 +45,6 @@ export default function ProjetoPage() {
       <label className="m" style={{ minWidth: 190 }}>Etapa<select value={p.stage} disabled={moving} onChange={e => move(e.target.value)}>{STAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label></div>
     {/* O stepper aparece uma só vez, dentro do Project.tsx, junto do cartão
         de próximo passo — a cópia que havia aqui foi removida (duplicada). */}
-    <Project key={p.id} org={org!} p={p} onSaved={load} />
+    <Project key={p.id} org={org!} p={p} onSaved={load} abaInicial={sp.get("aba")} />
   </div>;
 }
