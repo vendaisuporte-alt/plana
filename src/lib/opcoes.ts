@@ -138,3 +138,54 @@ export function materialEntraNaLista(materialName: string, materialType: string 
   if (fams.has(fam)) return { entra: true, motivo: "" };
   return { entra: false, motivo: `fora da opção escolhida (${fam.toUpperCase()})` };
 }
+
+/** Item mínimo que a lista de compras filtra: nome do material e tipo.
+ *  O filtro é a mesma regra de materialEntraNaLista, aplicada à lista
+ *  inteira — um só lugar para a regra, usado pela importação e pelo
+ *  plano de corte, e testado como função pura. */
+export type ItemListaCompras = { materialName: string; type?: string | null };
+export function filtrarListaCompras<T extends ItemListaCompras>(
+  itens: T[],
+  escolha: { opcao: OpcaoId; opcoes?: OpcaoOrcamento[] | null } | null | undefined,
+): { dentro: T[]; fora: { item: T; motivo: string }[] } {
+  const dentro: T[] = []; const fora: { item: T; motivo: string }[] = [];
+  // Sem escolha registrada, ou sem ambientes na opção escolhida, a lista
+  // é a de antes, sem filtro — nunca excluir sem saber qual é a opção.
+  const rooms = escolha?.opcoes?.find(o => o.id === escolha.opcao)?.rooms ?? [];
+  for (const it of itens) {
+    if (!escolha || !rooms.length) { dentro.push(it); continue; }
+    const r = materialEntraNaLista(it.materialName, it.type ?? null, rooms);
+    if (r.entra) dentro.push(it); else fora.push({ item: it, motivo: r.motivo });
+  }
+  return { dentro, fora };
+}
+
+/** Escolha registrada de um projeto, como vem da proposta aceita
+ *  (quotes.data.escolha + quotes.data.opcoes). */
+export type EscolhaRegistrada = {
+  projectId: string;
+  projectName: string;
+  escolha: EscolhaProposta;
+  opcoes: OpcaoOrcamento[] | null;
+};
+
+/** Quais avisos de escolha mostrar em Gestão › Compras.
+ *  - Com um projeto filtrado: o aviso desse projeto, mesmo sem nenhuma
+ *    compra vinculada — é quando o dono vai comprar que ele precisa saber
+ *    qual opção o cliente escolheu.
+ *  - Sem filtro: os avisos dos projetos que aparecem na lista atual, ou
+ *    cujo nome casa com a busca digitada.
+ *  Nunca inventa escolha: só entra o que está gravado em
+ *  quotes.data.escolha. */
+export function avisosEscolha(
+  escolhas: EscolhaRegistrada[],
+  o: { projetoId?: string | null; busca?: string; projetosNaLista?: string[] },
+): EscolhaRegistrada[] {
+  const busca = (o.busca ?? "").trim().toLowerCase();
+  return escolhas.filter(e => {
+    if (o.projetoId) return e.projectId === o.projetoId;
+    if (o.projetosNaLista?.includes(e.projectId)) return true;
+    if (busca && e.projectName.toLowerCase().includes(busca)) return true;
+    return false;
+  });
+}
