@@ -4,7 +4,8 @@
 // Rodar: node /tmp/followup-teste/test-followup.js
 import {
   ESTAGIOS_FOLLOWUP, KIND_FOLLOWUP, KIND_FOLLOWUP_RESPOSTA,
-  diasEntreDatas, somarDias, diaLocal, rotuloFollowup, primeiroNome,
+  diasEntreDatas, somarDias, diaLocal, rotuloFollowup, rotuloProjeto, primeiroNome,
+  canalDoRegistro,
   ultimasPropostasEnviadas, contatosDoProjeto, clienteRespondeu,
   estadoFollowup, textoFollowup, lembretesFollowup,
   mensagemFollowup, normalizarTelefone, linkWhatsApp, textoRegistroContato,
@@ -194,6 +195,55 @@ const norm = (s: string) => s.replace(/\u00a0/g, " ");
 {
   const r = textoRegistroContato({ ordem: 2, canal: "WhatsApp", texto: "Olá, Tainá!" });
   check("registro traz estágio, canal e texto", r === "Follow-up 2º contato (WhatsApp): Olá, Tainá!", r);
+}
+
+// 10 · Correções dos achados do teste de produção de 6 dez 2026.
+{
+  // Cenário real do teste: proposta v2 do projeto de teste enviada em
+  // 06/12/2026 (meio-dia, para o dia local não depender do fuso), 1º
+  // contato (Cópia) às 12:05 e "Cliente respondeu" às 12:06. Hoje 06/12.
+  const v2 = q({ id: "v2", version: 2, created_at: "2026-12-06T12:00:00.000Z" });
+  const reais = [
+    c({ kind: KIND_FOLLOWUP, body: "Follow-up 1º contato (Cópia): Olá, Cliente! ...", created_at: "2026-12-06T12:05:00.000Z" }),
+    c({ kind: KIND_FOLLOWUP_RESPOSTA, body: "Cliente respondeu à proposta.", created_at: "2026-12-06T12:06:00.000Z" }),
+  ];
+  const e = estadoFollowup({ quote: v2, contatos: reais, hoje: HOJE });
+  check("achado 1: resposta após o envio encerra o follow-up", e.estado === "respondido", e);
+  check("achado 1: respondidoEm é o dia da resposta", e.estado === "respondido" && e.respondidoEm === "2026-12-06", e);
+  check("achado 1: sem lembrete no Hoje após a resposta", lembretesFollowup({ quotes: [v2], contatos: reais, hoje: HOJE }).length === 0);
+  // Sem a resposta, o mesmo cenário mostra o contato no subtítulo.
+  const soContato = estadoFollowup({ quote: v2, contatos: [reais[0]], hoje: HOJE });
+  check("achado 2: 1 contato registrado conta (feitos = 1)", soContato.estado !== "sem-proposta" && soContato.estado !== "respondido" && soContato.feitos === 1, soContato);
+  const t = soContato.estado === "aguardando" ? textoFollowup(soContato, "Cozinha Planejada — Teste — Cozinha") : null;
+  check("achado 2: subtítulo mostra o último contato com o canal", t?.detalhe.includes("último contato em 06/12/2026 (Cópia)") ?? false, t);
+  check("achado 2: subtítulo não diz 'nenhum contato registrado' quando há contato", !(t?.detalhe.includes("nenhum contato registrado") ?? true), t);
+  check("achado 2: subtítulo e histórico usam a mesma fonte (contatos do projeto)", soContato.estado !== "sem-proposta" && soContato.estado !== "respondido" && soContato.ultimoContato === "2026-12-06" && soContato.ultimoCanal === "Cópia", soContato);
+  // Canal lido do corpo do registro.
+  check("canalDoRegistro lê WhatsApp", canalDoRegistro("Follow-up 2º contato (WhatsApp): oi") === "WhatsApp");
+  check("canalDoRegistro lê Cópia", canalDoRegistro("Follow-up 1º contato (Cópia): oi") === "Cópia");
+  check("canalDoRegistro: corpo livre não inventa canal", canalDoRegistro("Liguei para o cliente") === null && canalDoRegistro(null) === null);
+  // Regressão do bug de produção: proposta SEM project_id (a consulta de
+  // Project.tsx não o trazia) não pode responder "aguardando" com
+  // "nenhum contato registrado" — sem project_id, sem estado.
+  const semPid = estadoFollowup({ quote: q({ project_id: undefined as unknown as string }), contatos: reais, hoje: HOJE });
+  check("regressão: sem project_id, sem-proposta (nunca um estado errado)", semPid.estado === "sem-proposta", semPid);
+  // Contatos de versão anterior não valem para a versão nova: resposta
+  // e contato registrados ANTES do envio não encerram nem contam.
+  const antes = [
+    c({ kind: KIND_FOLLOWUP, body: "Follow-up 1º contato (Cópia): oi", created_at: "2026-12-03T12:00:00.000Z" }),
+    c({ kind: KIND_FOLLOWUP_RESPOSTA, body: "Cliente respondeu à proposta.", created_at: "2026-12-04T12:00:00.000Z" }),
+  ];
+  const nova = estadoFollowup({ quote: v2, contatos: antes, hoje: HOJE });
+  check("resposta anterior ao envio não encerra a versão nova", nova.estado === "aguardando", nova);
+  check("contato anterior ao envio não conta (feitos = 0)", nova.estado !== "sem-proposta" && nova.estado !== "respondido" && nova.feitos === 0, nova);
+  // Achado 4: um rótulo só — rotuloProjeto e rotuloFollowup são a mesma
+  // função em todos os casos (nome + ambiente, só ambiente, nenhum).
+  check("achado 4: rótulo único nome + ambiente", rotuloProjeto({ name: "Cozinha Planejada — Teste", title: "Cozinha" }) === rotuloFollowup({ name: "Cozinha Planejada — Teste", title: "Cozinha" }));
+  check("achado 4: rótulo único só ambiente (projeto sem nome)", rotuloProjeto({ name: null, title: "Móvel da Sala" }) === "Móvel da Sala" && rotuloFollowup({ name: null, title: "Móvel da Sala" }) === "Móvel da Sala");
+  check("achado 4: rótulo único sem nome nem ambiente", rotuloProjeto({ name: null, title: null }) === "Projeto");
+  // Achado 3: o link continua sendo wa.me (a abertura em nova aba é o
+  // <a target="_blank"> no componente — o link em si não muda).
+  check("achado 3: link continua wa.me com texto codificado", (linkWhatsApp("(11) 99999-0000", "Olá!") ?? "").startsWith("https://wa.me/5511999990000?text="));
 }
 
 console.log(`\n${ok} ok, ${fail} falhas`);
