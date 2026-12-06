@@ -17,8 +17,10 @@ export default function Projetos() {
     <input className="busca" placeholder="Buscar por projeto ou cliente…" value={busca} onChange={e => setBusca(e.target.value)} aria-label="Buscar projetos" />
     {!l && <Skeleton lines={4} />}
     {l && !lista.length && <p className="m">{busca ? `Nada encontrado para “${busca}”.` : "Nenhum projeto ainda."}</p>}
-    <div className="cards">{lista.map(p => <Link key={p.id} href={`/app/projetos/${p.id}`} className="card">
-      <b>{p.name ?? p.contacts?.name ?? "Sem cliente"}</b><span className="m">{p.name ? `${p.title} · ${p.contacts?.name ?? "Sem cliente"}` : p.title}</span>
-      <span className="m">{p.stage} · {new Date(p.created_at).toLocaleDateString("pt-BR")}</span></Link>)}</div>
+    <div className="cards">{lista.map(p => <div key={p.id} className="card">
+      <Link href={`/app/projetos/${p.id}`} style={{ textDecoration: "none", display: "flex", flexDirection: "column", gap: 4 }}>
+        <b>{p.name ?? p.contacts?.name ?? "Sem cliente"}</b><span className="m">{p.name ? `${p.title} · ${p.contacts?.name ?? "Sem cliente"}` : p.title}</span>
+        <span className="m">{p.stage} · {new Date(p.created_at).toLocaleDateString("pt-BR")}</span></Link>
+      <span><Link className="lnk" href={`/app/projetista?project=${p.id}`}>Visualizar no Projetista →</Link></span></div>)}</div>
   </div>;
 }

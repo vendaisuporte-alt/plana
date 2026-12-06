@@ -33,7 +33,7 @@ export default function ProjetoPage() {
   if (err) return <div className="w"><Link href="/app/projetos" className="back">← Projetos</Link><p className="err">{err}</p></div>;
   if (!p) return <div className="w"><Skeleton lines={5} /></div>;
   return <div className="w"><Link href="/app/projetos" className="back">← Projetos</Link>
-    <div className="ph"><div><h1>{p.contacts?.name ?? "Sem cliente"}</h1><p>{p.name ? `${p.name} · ${p.title}` : p.title}{p.contacts?.phone ? ` · ${p.contacts.phone}` : ""}{p.value ? ` · ${brl(Number(p.value))}` : ""}</p></div>
+    <div className="ph"><div><h1>{p.contacts?.name ?? "Sem cliente"}</h1><p>{p.name ? `${p.name} · ${p.title}` : p.title}{p.contacts?.phone ? ` · ${p.contacts.phone}` : ""}{p.value ? ` · ${brl(Number(p.value))}` : ""} · <Link href={`/app/projetista?project=${p.id}`}>Visualizar no Projetista →</Link></p></div>
       <label className="m" style={{ minWidth: 190 }}>Etapa<select value={p.stage} disabled={moving} onChange={e => move(e.target.value)}>{STAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label></div>
     {/* O stepper aparece uma só vez, dentro do Project.tsx, junto do cartão
         de próximo passo — a cópia que havia aqui foi removida (duplicada). */}
