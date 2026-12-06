@@ -7,14 +7,14 @@
 // diz de onde sai cada medida, sem inventar nada:
 //
 // - Elevação 2D: cada módulo é um retângulo com a largura estimada pela
-//   moda das dimensões das peças (a mesma regra dos alertas inteligentes,
-//   `larguraModulo` em src/lib/alertas.ts) e a altura da maior lateral do
-//   módulo (a lateral é altura × profundidade — a maior dimensão dela é
-//   a altura). Sem lateral, a maior peça que não seja fundo: o fundo de
-//   um balcão é mais largo que alto (1196 × 716) e a maior dimensão dele
-//   é a largura, não a altura. Os módulos ficam lado a lado na parede
-//   do ambiente — salvo o aéreo, que fica suspenso acima do balcão
-//   (ALTURA_AEREO_MM), como no 3D.
+//   regra única de src/lib/largura.ts (a mesma dos alertas e do 3D: o
+//   comprimento das peças horizontais + 2× a espessura da lateral) e a
+//   altura da maior lateral do módulo (a lateral é altura × profundidade
+//   — a maior dimensão dela é a altura). Sem lateral, a maior peça que
+//   não seja fundo: o fundo de um balcão é mais largo que alto
+//   (1196 × 716) e a maior dimensão dele é a largura, não a altura.
+//   Os módulos ficam lado a lado na parede do ambiente — salvo o aéreo,
+//   que fica suspenso acima do balcão (ALTURA_AEREO_MM), como no 3D.
 // - Blocos 3D: o mesmo módulo desenhado como caixa isométrica. A
 //   profundidade é só visual (o arquivo não informa a profundidade) e a
 //   tela deixa isso claro — nunca é apresentada como medida real.
@@ -45,7 +45,8 @@ export type VisPart = {
 export type VisModulo = {
   nome: string;
   ambiente: string;
-  /** Largura estimada (mm) — moda das dimensões das peças, sem laterais. */
+  /** Largura EXTERNA estimada (mm) — regra única de src/lib/largura.ts,
+   * a mesma dos alertas e do 3D. */
   larguraMm: number;
   /** Altura (mm) — maior lateral; sem lateral, maior peça que não seja fundo. */
   alturaMm: number;

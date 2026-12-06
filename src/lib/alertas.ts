@@ -20,14 +20,18 @@
 // - Parede: largura por ambiente, informada pelo usuário na tela do
 //   Projetista e guardada em `designs.data.paredes` (JSON, sem migration).
 //   Sem ela, o alerta de módulo vira "medida faltando".
-// - Largura do módulo: estimada a partir das peças — a largura aparece em
-//   quase todas as peças do módulo (fundo, prateleira, porta, base), então
-//   usa-se a moda das dimensões das peças (tolerância de ±5 mm), sem as
-//   laterais (a lateral mede altura × profundidade e distorceria a conta).
-//   É uma estimativa documentada: em módulos de uma peça só, ou com peças
-//   de nomes genéricos vindos de outro programa, ela pode errar — nesse
-//   caso o alerta de parede pode não disparar (nunca inventa um módulo
-//   maior do que as peças mostram, e o empate prefere o menor valor).
+// - Largura do módulo: UMA só regra, em src/lib/largura.ts, usada
+//   pelos alertas, pela elevação 2D, pelos blocos 3D e pelo 3D: o
+//   comprimento das peças horizontais (tampo, base, prateleira,
+//   travessa) é a largura livre entre as laterais, e a externa soma
+//   2× a espessura da lateral. É o que o módulo ocupa na parede —
+//   antes, a moda de TODAS as dimensões errava (o Aéreo saía com
+//   0,35 m, a profundidade, em vez de 0,90 m) e o alerta de parede
+//   ficava enganoso. É uma estimativa documentada: em módulos de uma
+//   peça só, ou com peças de nomes genéricos vindos de outro programa,
+//   ela pode errar — nesse caso o alerta de parede pode não disparar
+//   (nunca inventa um módulo maior do que as peças mostram, e o
+//   empate prefere o menor valor).
 // - Ferragem: as mesmas regras do 3D (public/projetista.html, gen/calc):
 //   porta estreita demais para dobradiça (< 250 mm) ou larga demais
 //   (> 600 mm, pode empenar), gaveta rasa para corrediça (< 450 mm de
@@ -53,6 +57,10 @@ export type AlertaPart = {
   width_mm?: number | null;
   qty?: number | null;
   ambiente?: string | null;
+  /** Campos brutos do arquivo (ex.: ALTURA_CORTE/LARGURA_CORTE do XML
+   * Promob) — sem eles a largura do módulo usa a maior dimensão da
+   * peça horizontal, que no Promob é a profundidade, não a largura. */
+  raw?: Record<string, string> | null;
 };
 
 export type AlertaInput = {
@@ -90,23 +98,17 @@ const temMedida = (p: AlertaPart) => (p.length_mm ?? 0) > 0 && (p.width_mm ?? 0)
 const rotuloModulo = (m: string | null | undefined) => m?.trim() ? m.trim() : "Sem módulo";
 const rotuloAmb = (a: string | null | undefined) => a?.trim() ? a.trim() : "Cozinha";
 
-// Largura estimada do módulo (mm): a moda das dimensões das peças do
-// módulo, sem as laterais. Exportada para a visualização do Projetista
-// (elevação 2D / blocos 3D) usar a mesma estimativa dos alertas.
+import { larguraExternaModulo } from "./largura";
+
+// Largura EXTERNA estimada do módulo (mm) — a regra única de
+// src/lib/largura.ts (comprimento das peças horizontais + 2× a
+// espessura da lateral). Exportada para a visualização do Projetista
+// (elevação 2D / blocos 3D) e para o 3D usarem a mesma estimativa dos
+// alertas: uma só largura em todas as telas. Antes, aqui era a moda
+// de todas as dimensões — o Aéreo saía com 0,35 m (a profundidade)
+// em vez de 0,90 m, e o total da parede ficava subestimado.
 export function larguraModulo(lista: AlertaPart[]): number {
-  const dims: number[] = [];
-  for (const p of lista) {
-    if (isLateral(p.name)) continue;
-    const { maior, menor } = dim(p);
-    for (let i = 0; i < (p.qty ?? 1); i++) { dims.push(maior, menor); }
-  }
-  if (!dims.length) return 0;
-  let best = dims[0], bestCount = 0;
-  for (const v of dims) {
-    const c = dims.filter(d => Math.abs(d - v) <= 5).length;
-    if (c > bestCount || (c === bestCount && v < best)) { best = v; bestCount = c; }
-  }
-  return best;
+  return larguraExternaModulo(lista);
 }
 
 export function conferirAlertas(input: AlertaInput): Alerta[] {
@@ -164,7 +166,7 @@ export function conferirAlertas(input: AlertaInput): Alerta[] {
       });
       continue;
     }
-    // Largura estimada de cada módulo (moda das dimensões das peças).
+    // Largura de cada módulo pela regra única (src/lib/largura.ts).
     const porMod = new Map<string, number>();
     const modsDoAmb = new Map<string, AlertaPart[]>();
     for (const p of lista) {

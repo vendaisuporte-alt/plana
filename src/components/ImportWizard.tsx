@@ -141,7 +141,7 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
   // tela do Projetista. O teto do custo é a última proposta do projeto.
   const alertasPrev = useMemo(() => {
     if (!prev || !Array.isArray(prev.parts)) return [];
-    const parts = prev.parts.map((p: any) => ({ name: p.name, module: p.module ?? null, material: p.material ?? null, thickness_mm: p.thickness_mm ?? null, length_mm: p.length_mm, width_mm: p.width_mm, qty: p.qty, ambiente: p.ambiente ?? p.raw?.ambiente ?? undefined }));
+    const parts = prev.parts.map((p: any) => ({ name: p.name, module: p.module ?? null, material: p.material ?? null, thickness_mm: p.thickness_mm ?? null, length_mm: p.length_mm, width_mm: p.width_mm, qty: p.qty, ambiente: p.ambiente ?? p.raw?.ambiente ?? undefined, raw: p.raw ?? null }));
     const preco = costPreview ? priceFromCost(costPreview.totalCost + (Number(labor) || 0), DEFAULT_PARAMS)?.price ?? null : null;
     return conferirAlertas({ parts, paredesMm: paredes, precoFinal: preco, orcamento: lastQuote, materiais: mats.map((m: any) => ({ name: m.name, thickness_mm: m.thickness_mm ?? null })) });
   }, [prev, costPreview, labor, paredes, lastQuote, mats]);
@@ -290,27 +290,40 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
       <h3 style={{ marginTop: 16 }}>3 · Concilie os materiais com o cadastro</h3>
       <p className="m">Cada material do arquivo precisa casar com um material cadastrado (é dele que vem o preço real). Sugestão automática já vem preenchida; corrija onde estiver errado. O mapeamento fica guardado para as próximas importações.</p>
       <p><button className="s" disabled={busy} onClick={suggestWithAI}>Sugerir com IA (Groq)</button></p>
-      <div className="sc"><table className="conciliacao"><tbody>
+      {/* Passo 3 — conciliação: UM CARTÃO POR MATERIAL, empilhado, com o
+        nome completo e o mapeamento guardado legíveis. Antes era uma
+        tabela de 3 colunas que em 886 px espremia o select para
+        "MDF BP BRA…" e quebrava o mapeamento no meio das palavras
+        ("mapeame / nto"). O mesmo vale para qualquer outra tabela da
+        prévia: a de peças continua em tabela porque suas colunas são
+        curtas (nome, material, medidas) e cabem. */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {(prev.materials ?? []).map(m => {
           const s = suggestions[m.name];
-          return <tr key={m.name}>
-            <td><b>{m.name}</b>{m.thicknessMm ? <span className="m"> · {m.thicknessMm}mm</span> : null}</td>
-            <td><select value={map[m.name] ?? ""} onChange={e => setMap({ ...map, [m.name]: e.target.value })}>
-              <option value="">Escolher…</option>
-              {mats.map((x: any) => <option key={x.id} value={x.id}>{x.name}{x.thickness_mm ? ` · ${x.thickness_mm}mm` : ""}</option>)}
-              <option value="novo">+ Criar material novo</option>
-            </select>
-            {map[m.name] === "novo" && <span className="m"> <select value={novo[m.name]?.type ?? "chapa"} onChange={e => setNovo({ ...novo, [m.name]: { type: e.target.value, thickness_mm: novo[m.name]?.thickness_mm ?? String(m.thicknessMm ?? "") } })}>
-              {["chapa", "ferragem", "fita", "outros"].map(t => <option key={t}>{t}</option>)}
-            </select></span>}</td>
-            <td className="m">{s ? (s.auto ? `✓ ${s.reason}` : `~ ${s.reason}`) : "—"}</td>
-          </tr>;
+          return <div key={m.name} className="card-conciliacao">
+            <div><b>{m.name}</b>{m.thicknessMm ? <span className="m"> · {m.thicknessMm}mm</span> : null}</div>
+            <label className="m">Material do cadastro
+              <select value={map[m.name] ?? ""} onChange={e => setMap({ ...map, [m.name]: e.target.value })}>
+                <option value="">Escolher…</option>
+                {mats.map((x: any) => <option key={x.id} value={x.id}>{x.name}{x.thickness_mm ? ` · ${x.thickness_mm}mm` : ""}</option>)}
+                <option value="novo">+ Criar material novo</option>
+              </select>
+            </label>
+            {map[m.name] === "novo" && <label className="m">Tipo do material novo
+              <select value={novo[m.name]?.type ?? "chapa"} onChange={e => setNovo({ ...novo, [m.name]: { type: e.target.value, thickness_mm: novo[m.name]?.thickness_mm ?? String(m.thicknessMm ?? "") } })}>
+                {["chapa", "ferragem", "fita", "outros"].map(t => <option key={t}>{t}</option>)}
+              </select>
+            </label>}
+            <div className="m">{s ? (s.auto ? `✓ ${s.reason}` : `~ ${s.reason}`) : "Sem mapeamento guardado — escolha o material do cadastro."}</div>
+          </div>;
         })}
-      </tbody></table></div>
+      </div>
       {costPreview && <p><b>Custo estimado: {brl(costPreview.totalCost)}</b> <span className="m">(material {brl(costPreview.materialCost)}{costPreview.edgeCost ? ` + fita ${brl(costPreview.edgeCost)}` : ""}{costPreview.unpriced.length ? ` · sem preço: ${costPreview.unpriced.join(", ")}` : ""})</span></p>}
-      <div className="g" style={{ gridTemplateColumns: "1fr auto" }}>
-        <label className="m">Mão de obra do projeto (R$)<input value={labor} onChange={e => setLabor(e.target.value)} placeholder="0" /></label>
-        <button disabled={busy} onClick={confirm}>{busy ? "Confirmando…" : "4 · Confirmar importação"}</button>
+      {/* Rótulo e valor empilhados: o rótulo "Mão de obra do projeto (R$)"
+        quebrava em 3 linhas ao lado do botão em janela estreita. */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
+        <label className="m" style={{ maxWidth: 260 }}>Mão de obra do projeto (R$)<input value={labor} onChange={e => setLabor(e.target.value)} placeholder="0" /></label>
+        <div><button disabled={busy} onClick={confirm}>{busy ? "Confirmando…" : "4 · Confirmar importação"}</button></div>
       </div>
     </div>}
 

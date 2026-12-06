@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
-  montarMoveis, enquadrarCamera, paletaDeMaterial,
+  montarMoveis, enquadrarCamera, paletaDeMaterial, posicionarRotulos,
   type FerragemArquivo, type Painel3D,
 } from "@/lib/montagem3d";
 import { criarTexturaMadeira, seedDoNome } from "@/lib/texturas";
@@ -31,9 +31,10 @@ import { fmtM, resumoPecas, type VisPart } from "@/lib/visualizacao";
 // móvel ficava cortado na borda inferior. Agora o tamanho do canvas
 // acompanha o contêiner (o contêiner tem altura responsiva) e a câmera
 // enquadra a ESFERA que envolve o móvel inteiro, em qualquer largura de
-// tela. Botões "Ver inteiro" e de zoom, e o modo "Interior" (frentes
-// transparentes) para ver prateleiras, caixas de gaveta, dobradiças e
-// corrediças. Módulo que excede a parede fica em vermelho.
+// tela. Botões "Ver inteiro" e de zoom, e o modo "Interior" (portas
+// transparentes, frentes de gaveta escondidas) para ver prateleiras,
+// caixas de gaveta, dobradiças e corrediças. Módulo que excede a parede
+// fica em vermelho.
 
 function rotuloSprite(texto: string, sub: string): THREE.Sprite {
   const cv = document.createElement("canvas");
@@ -94,9 +95,18 @@ function materiaisPainel(
   const madeira = new THREE.MeshStandardMaterial({ map: rep, roughness: paleta.rugosidade, metalness: 0.02 });
   const fita = new THREE.MeshStandardMaterial({ color: paleta.fita, roughness: 0.7, metalness: 0.02 });
   descartaveis.push(madeira, fita, rep);
-  // Modo Interior: as frentes (porta e frente de gaveta) ficam quase
-  // transparentes, para ver prateleiras, caixas, dobradiças e corrediças.
-  if (interior && (painel.papel === "porta" || painel.papel === "frente_gaveta")) {
+  // Modo Interior: as PORTAS ficam quase transparentes, para ver
+  // prateleiras, caixas, dobradiças e corrediças. As FRENTES DE GAVETA
+  // somem por completo: a frente translúcida sobre a caixa de gaveta
+  // do mesmo carvalho parecia opaca no teste de 6 dez 2026, e a caixa
+  // não podia ser confirmada visualmente. (Só o contorno da frente
+  // permanece, desenhado em desenharPainel.)
+  if (interior && painel.papel === "frente_gaveta") {
+    const invisivel = new THREE.MeshStandardMaterial({ visible: false });
+    descartaveis.push(invisivel);
+    return [invisivel, invisivel, invisivel, invisivel, invisivel, invisivel];
+  }
+  if (interior && painel.papel === "porta") {
     const vidro = new THREE.MeshStandardMaterial({ map: rep, roughness: paleta.rugosidade, metalness: 0.02, transparent: true, opacity: 0.1, depthWrite: false });
     descartaveis.push(vidro);
     return [vidro, vidro, vidro, vidro, vidro, vidro];
@@ -186,6 +196,11 @@ export default function Visualizacao3D({ parts, paredes, hardware }: { parts: Vi
     descartaveis.push(sombraVao);
     let minX = Infinity, maxX = -Infinity, maxH = 0, maxD = 0.6;
     for (const cena of montagem) {
+      // Etiquetas da cena: primeiro são criadas todas, depois
+      // posicionarRotulos empilha as que se cruzariam em x — antes, a
+      // etiqueta do Aéreo era coberta pela da Torre e a do Balcão pela
+      // do Gaveteiro, com o texto cortado.
+      const rotulosPendentes: { rotulo: THREE.Sprite; x: number; topoY: number; larguraM: number; alturaM: number; z: number }[] = [];
       for (const mod of cena.modulos) {
         const desenharPainel = (pn: Painel3D) => {
           const geo = new THREE.BoxGeometry(pn.w, pn.h, pn.d);
@@ -254,19 +269,32 @@ export default function Visualizacao3D({ parts, paredes, hardware }: { parts: Vi
           grupo.add(box);
           descartaveis.push(geo);
         }
-        const rotulo = rotuloSprite(mod.nome, `${fmtM(mod.larguraExternaMm)} × ${fmtM(mod.alturaMm)} · ${mod.tipos} tipos · ${mod.pecas} peças`);
+        // Etiqueta curta (só as medidas — o nº de tipos e peças já está
+        // nas notas abaixo do 3D): o subtítulo longo ("0,90 m × 0,70 m
+        // · 7 tipos · 7 peças" ≈ 1 m) fazia as etiquetas se sobreporem.
+        // O tamanho real do sprite (escala medida) é o que alimenta o
+        // posicionamento, sem sobreposição.
+        const rotulo = rotuloSprite(mod.nome, `${fmtM(mod.larguraExternaMm)} × ${fmtM(mod.alturaMm)}`);
         const xCentro = mod.paineis.length ? mod.paineis.reduce((s, p) => s + p.x, 0) / mod.paineis.length : 0;
-        rotulo.position.set(xCentro, (mod.yBaseMm + mod.alturaMm) / 1000 + 0.28, mod.profundidadeMm / 1000 / 2 + 0.02);
-        grupo.add(rotulo);
+        rotulosPendentes.push({ rotulo, x: xCentro, topoY: (mod.yBaseMm + mod.alturaMm) / 1000, larguraM: rotulo.scale.x, alturaM: rotulo.scale.y, z: mod.profundidadeMm / 1000 / 2 + 0.02 });
         descartaveis.push(rotulo.material);
       }
-      // Linha da parede, quando informada: o trecho da parede atrás dos módulos.
+      const ysRotulo = posicionarRotulos(rotulosPendentes.map(r => ({ x: r.x, topoY: r.topoY, larguraM: r.larguraM, alturaM: r.alturaM })));
+      rotulosPendentes.forEach((r, i) => {
+        r.rotulo.position.set(r.x, ysRotulo[i] + r.alturaM / 2, r.z);
+        grupo.add(r.rotulo);
+      });
+      // Linha da parede, quando informada: uma FAIXA PLANA sobre o piso
+      // (4 mm de altura), atrás dos módulos. Antes era uma barra de
+      // 30×30 mm a 20 mm do piso, que ao girar a câmera 180° aparecia
+      // como uma barra escura e longa sobre o piso, junto à lateral da
+      // Torre — o artefato escuro do teste de 6 dez 2026.
       if (cena.paredeMm != null && cena.paredeMm > 0 && cena.modulos.length) {
         const paredeM = cena.paredeMm / 1000;
         const x0 = Math.min(...cena.modulos.flatMap(m => m.paineis.map(p => p.x - p.w / 2)));
-        const geoParede = new THREE.BoxGeometry(paredeM, 0.03, 0.03);
+        const geoParede = new THREE.BoxGeometry(paredeM, 0.004, 0.06);
         const parede = new THREE.Mesh(geoParede, new THREE.MeshStandardMaterial({ color: 0x6b7280 }));
-        parede.position.set(x0 + paredeM / 2, 0.02, -maxD / 2 - 0.15);
+        parede.position.set(x0 + paredeM / 2, 0.002, -maxD / 2 - 0.15);
         grupo.add(parede);
         descartaveis.push(geoParede, parede.material as THREE.Material);
       }
@@ -360,7 +388,7 @@ export default function Visualizacao3D({ parts, paredes, hardware }: { parts: Vi
       <button className="s" onClick={() => acoesRef.current?.zoom(1.25)} aria-label="Afastar">－</button>
       <button className={interior ? "btn" : "btn s"} onClick={() => setInterior(v => !v)} aria-pressed={interior}>Interior</button>
     </div>
-    <p className="m" style={{ marginTop: 8 }}>Arraste para girar · role (ou pinça) para zoom · botão direito para mover. O 3D monta o móvel a partir das peças do arquivo — carcaça, portas com puxadores, prateleiras, caixas de gaveta, dobradiças e corrediças. O modo Interior deixa as frentes transparentes para ver o que tem dentro. As cores e texturas são aproximações do nome do material: o arquivo traz o nome, não a cor exata. Módulo que excede a parede fica em vermelho.</p>
+    <p className="m" style={{ marginTop: 8 }}>Arraste para girar · role (ou pinça) para zoom · botão direito para mover. O 3D monta o móvel a partir das peças do arquivo — carcaça, portas com puxadores, prateleiras, caixas de gaveta, dobradiças e corrediças. O modo Interior deixa as portas transparentes e esconde as frentes de gaveta para ver o que tem dentro. As cores e texturas são aproximações do nome do material: o arquivo traz o nome, não a cor exata. Módulo que excede a parede fica em vermelho.</p>
     <p className="m">{totalPecas.texto} no arquivo · {totalModulos} {totalModulos === 1 ? "módulo" : "módulos"} desenhados.</p>
     {outrasFerragens.length > 0 && <p className="m">Ferragens do arquivo sem desenho: {outrasFerragens.map(f => `${f.qty}× ${f.name}`).join(", ")}.</p>}
     {montagem.map(cena => cena.modulos.map(mod => (
