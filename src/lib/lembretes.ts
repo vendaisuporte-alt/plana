@@ -16,7 +16,7 @@
 import { estadoPrazo, diasDeAtraso, hojeLocal } from "./prazos";
 import { brl } from "./pricing";
 import { round2 } from "./gestao";
-import { lembretesFollowup, type FollowupQuote, type FollowupContato } from "./followup";
+import { lembretesFollowup, rotuloProjeto, type FollowupQuote, type FollowupContato } from "./followup";
 
 export type Lembrete = {
   id: string;
@@ -62,17 +62,13 @@ export const ETAPAS_CONTRATO = ["aprovado", "producao", "instalacao", "posvenda"
  *  linha "e mais N…" leva à tela cheia. O Hoje não pode lotar. */
 export const MAX_ITENS_GRUPO = 5;
 
-/** Rótulo do projeto: sempre o nome do projeto (com o ambiente), nunca
- *  o nome do cliente no lugar do nome do projeto. Sem nome, só o
- *  ambiente ("Cozinha"); o cliente, quando aparece, vai como subtítulo
+/** Rótulo do projeto — a regra única vive em followup.ts
+ *  (rotuloProjeto: nome — ambiente; sem nome, só o ambiente; sem os
+ *  dois, "Projeto"); reexportado aqui para os módulos que já importam
+ *  de lembretes.ts. O cliente, quando aparece, vai como subtítulo
  *  separado — nunca no lugar do nome (achado do teste de 6 dez 2026:
  *  "Cliente Teste Muse — Cozinha" no lugar de "Cozinha"). */
-export function rotuloProjeto(p: { name?: string | null; title?: string | null }): string {
-  const nome = p.name?.trim();
-  const titulo = p.title?.trim();
-  if (nome && titulo) return `${nome} — ${titulo}`;
-  return nome || titulo || "Projeto";
-}
+export { rotuloProjeto };
 
 function plural(n: number, um: string, varios: string): string {
   return n === 1 ? `1 ${um}` : `${n} ${varios}`;

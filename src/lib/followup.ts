@@ -78,7 +78,19 @@ export type EstadoFollowup =
       feitos: number;
       /** Data do último contato registrado, "YYYY-MM-DD", ou null. */
       ultimoContato: string | null;
+      /** Canal do último contato ("WhatsApp" ou "Cópia"), ou null. */
+      ultimoCanal: "WhatsApp" | "Cópia" | null;
     };
+
+/** Canal de um contato registrado, lido do corpo gerado por
+ *  textoRegistroContato ("Follow-up N° contato (Canal): ..."). null
+ *  quando o corpo não segue esse formato (registro antigo ou manual) —
+ *  nesse caso o subtítulo mostra só a data, sem inventar canal. */
+export function canalDoRegistro(body?: string | null): "WhatsApp" | "Cópia" | null {
+  if (!body) return null;
+  const m = body.match(/Follow-up \d+º contato \((WhatsApp|Cópia)\):/);
+  return m ? (m[1] as "WhatsApp" | "Cópia") : null;
+}
 
 function diaDe(data: string): number {
   const [y, m, d] = data.split("-").map(Number);
@@ -106,15 +118,24 @@ export function diaLocal(iso?: string | null): string {
   return hojeLocal(d);
 }
 
-/** Rótulo do projeto para as mensagens e os lembretes: nome + ambiente,
- *  mesma regra do rotuloProjeto em lembretes.ts (duplicada aqui para
- *  este módulo não importar lembretes.ts — que importa este arquivo). */
-export function rotuloFollowup(p?: { name?: string | null; title?: string | null } | null): string {
+/** Rótulo do projeto para as mensagens e os lembretes — A regra única
+ *  de rótulo do projeto (a mesma do rotuloProjeto padronizado no PR
+ *  #38): nome — ambiente; sem nome, só o ambiente; sem os dois,
+ *  "Projeto". Vivia duplicada aqui e em lembretes.ts — com duas cópias,
+ *  uma podia mudar sem a outra e a mensagem e o painel passavam a
+ *  discordar (achado do teste de 6 dez 2026: a mensagem do projeto de
+ *  teste trazia "— Cozinha" e a da Tainá só o nome — mesma regra, dados
+ *  diferentes, mas a duplicação escondia isso). Agora há UMA função,
+ *  que vive aqui; lembretes.ts só a reexporta. */
+export function rotuloProjeto(p?: { name?: string | null; title?: string | null } | null): string {
   const nome = p?.name?.trim();
   const titulo = p?.title?.trim();
   if (nome && titulo) return `${nome} — ${titulo}`;
   return nome || titulo || "Projeto";
 }
+
+/** Apelido histórico: o painel de follow-up usava este nome. */
+export const rotuloFollowup = rotuloProjeto;
 
 /** Primeiro nome do cliente, para a mensagem soar como conversa.
  *  Sem nome, "" — quem chama trata o "Olá, !" (ver mensagemFollowup). */
@@ -169,12 +190,26 @@ export function estadoFollowup(args: {
   const hoje = args.hoje ?? hojeLocal();
   const enviadaEm = diaLocal(args.quote.created_at);
   if (!enviadaEm) return { estado: "sem-proposta" };
-  const doProjeto = contatosDoProjeto(args.contatos, args.quote.project_id);
+  // Sem project_id não dá para atribuir os contatos a esta proposta —
+  // e atribuir errado é pior que não mostrar: sem ele, todo contato
+  // some do filtro e o painel diria "aguardando" com "nenhum contato
+  // registrado" mesmo com contatos registrados — foi exatamente o bug
+  // do teste de 6 dez 2026 (a consulta da proposta em Project.tsx não
+  // trazia project_id). Sem ele, sem estado.
+  if (!args.quote.project_id) return { estado: "sem-proposta" };
+  // Só valem os contatos desta versão da proposta: um contato ou uma
+  // resposta registrados ANTES do envio pertencem à versão anterior —
+  // a v2 reenviada recomeça o follow-up do zero. Sem created_at no
+  // registro, mantém (não se descarta dado que não dá para datar).
+  const enviadoTs = new Date(args.quote.created_at ?? "").getTime();
+  const doProjeto = contatosDoProjeto(args.contatos, args.quote.project_id)
+    .filter(c => !c.created_at || isNaN(enviadoTs) || new Date(c.created_at).getTime() >= enviadoTs);
   const resposta = doProjeto.find(c => c.kind === KIND_FOLLOWUP_RESPOSTA);
   if (resposta) return { estado: "respondido", respondidoEm: diaLocal(resposta.created_at) || null };
   const feitos = doProjeto.filter(c => c.kind === KIND_FOLLOWUP);
-  const ultimo = feitos.length ? diaLocal(feitos[feitos.length - 1].created_at) : null;
-  const referencia = ultimo || enviadaEm;
+  const ultimo = feitos.length ? feitos[feitos.length - 1] : null;
+  const ultimoDia = ultimo ? diaLocal(ultimo.created_at) : null;
+  const referencia = ultimoDia || enviadaEm;
   const ordem = Math.min(feitos.length + 1, 3);
   const limiteDias = ESTAGIOS_FOLLOWUP[ordem - 1].dias;
   const diasParada = Math.max(0, diasEntreDatas(enviadaEm, hoje));
@@ -187,17 +222,24 @@ export function estadoFollowup(args: {
     limiteDias,
     proximaData: somarDias(referencia, limiteDias),
     feitos: feitos.length,
-    ultimoContato: ultimo,
+    ultimoContato: ultimoDia,
+    ultimoCanal: ultimo ? canalDoRegistro(ultimo.body) : null,
   };
 }
 
-/** Texto do lembrete no Hoje e na aba Orçamento. */
+/** Texto do lembrete no Hoje e na aba Orçamento. O subtítulo mostra o
+ *  último contato registrado (data + canal) — da MESMA fonte que o
+ *  histórico do painel (os contatos do projeto) — e só diz "nenhum
+ *  contato registrado" quando não há nenhum. */
 export function textoFollowup(e: Extract<EstadoFollowup, { estado: "aguardando" | "devido" }>, rotulo: string): { titulo: string; detalhe: string } {
   const contato = `${e.ordem}º contato`;
   const titulo = `Proposta parada há ${e.diasParada === 1 ? "1 dia" : `${e.diasParada} dias`} — ${rotulo}`;
+  const ultimo = e.feitos
+    ? `último contato em ${fmtDataBR(e.ultimoContato ?? "")}${e.ultimoCanal ? ` (${e.ultimoCanal})` : ""}`
+    : "nenhum contato registrado";
   const detalhe = e.estado === "devido"
-    ? `${contato} devido — ${e.feitos ? `último contato em ${fmtDataBR(e.ultimoContato ?? "")}` : "nenhum contato registrado"}`
-    : `${contato} em ${fmtDataBR(e.proximaData)}${e.feitos ? ` · último contato em ${fmtDataBR(e.ultimoContato ?? "")}` : " · nenhum contato registrado"}`;
+    ? `${contato} devido — ${ultimo}`
+    : `${contato} em ${fmtDataBR(e.proximaData)} · ${ultimo}`;
   return { titulo, detalhe };
 }
 

@@ -93,10 +93,17 @@ export default function Project({ org, p, onSaved, abaInicial }: { org: string; 
   // com elas falha e cai para a consulta antiga (viewsTracked: false) — a
   // tela continua funcionando e só não mostra a abertura.
   const loadQuote = async () => {
-    const cols = "data,share_token,status,viewed_at,view_count,total,version,created_at";
+    // id e project_id são obrigatórios no select: o painel de follow-up
+    // (FollowupProposta) atribui os contatos registrados à proposta pelo
+    // project_id — sem ele, todo contato sumia do filtro e o painel
+    // dizia "nenhum contato registrado" com contatos registrados, e a
+    // resposta do cliente não encerrava o follow-up (bug do teste de
+    // 6 dez 2026, PR #42). O id faz o painel recarregar quando a
+    // proposta muda (useEffect de FollowupProposta depende dele).
+    const cols = "id,project_id,data,share_token,status,viewed_at,view_count,total,version,created_at";
     let tracked = true;
     let q: any = await db().from("quotes").select(cols).eq("project_id", p.id).order("version", { ascending: false }).limit(1);
-    if (q.error) { tracked = false; q = await db().from("quotes").select("data,share_token,status,total,version,created_at").eq("project_id", p.id).order("version", { ascending: false }).limit(1); }
+    if (q.error) { tracked = false; q = await db().from("quotes").select("id,project_id,data,share_token,status,total,version,created_at").eq("project_id", p.id).order("version", { ascending: false }).limit(1); }
     const row = q.data?.[0] ?? null;
     setQuote(row ? { ...row, viewsTracked: tracked } : null);
     if (row) {

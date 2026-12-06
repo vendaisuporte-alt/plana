@@ -22,7 +22,7 @@ import { hojeLocal, fmtDataBR } from "@/lib/prazos";
 import { fmtDataHora } from "@/lib/proposta";
 import {
   estadoFollowup, textoFollowup, mensagemFollowup, linkWhatsApp,
-  rotuloFollowup, textoRegistroContato, KIND_FOLLOWUP, KIND_FOLLOWUP_RESPOSTA,
+  rotuloProjeto, textoRegistroContato, KIND_FOLLOWUP, KIND_FOLLOWUP_RESPOSTA,
   type FollowupContato,
 } from "@/lib/followup";
 
@@ -44,8 +44,12 @@ export default function FollowupProposta({ org, p, quote, onRegistrado }: {
   useEffect(() => { carregar(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [p.id, quote?.id]);
 
   // Todos os hooks antes de qualquer return (regras do React).
+  // O project_id vem da proposta; se a consulta que a carregou não o
+  // trouxer, usa o do projeto — sem ele os contatos não são atribuídos
+  // à proposta e o painel mente ("nenhum contato registrado", resposta
+  // sem encerrar o follow-up — bug do teste de 6 dez 2026).
   const estado = quote && contatos !== null
-    ? estadoFollowup({ quote, contatos, hoje: hojeLocal() })
+    ? estadoFollowup({ quote: { ...quote, project_id: quote.project_id ?? p.id }, contatos, hoje: hojeLocal() })
     : null;
   const ordem = (estado && estado.estado !== "sem-proposta" && estado.estado !== "respondido" ? estado.ordem : 1) as 1 | 2 | 3;
   // A mensagem pronta do estágio. O texto só é (re)preenchido quando
@@ -53,7 +57,7 @@ export default function FollowupProposta({ org, p, quote, onRegistrado }: {
   const chave = `${quote?.id}:${ordem}`;
   useEffect(() => {
     if (!quote || quote.status !== "enviada") return;
-    setTexto(mensagemFollowup(ordem, { cliente: p.contacts?.name, projeto: rotuloFollowup(p), valor: quote.total }));
+    setTexto(mensagemFollowup(ordem, { cliente: p.contacts?.name, projeto: rotuloProjeto(p), valor: quote.total }));
     setCanalUsado(null); setCopiado(false);
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, [chave]);
@@ -66,13 +70,18 @@ export default function FollowupProposta({ org, p, quote, onRegistrado }: {
     return <p className="m" style={{ marginTop: 6 }}>Cliente respondeu{estado.respondidoEm ? ` em ${fmtDataBR(estado.respondidoEm)}` : ""} — follow-up encerrado.</p>;
   }
 
-  const t = textoFollowup(estado, rotuloFollowup(p));
+  const t = textoFollowup(estado, rotuloProjeto(p));
   const linkZap = linkWhatsApp(p.contacts?.phone, texto);
 
+  // O WhatsApp abre como link (<a target="_blank">), não por
+  // window.open: no navegador do celular o window.open abria o
+  // WhatsApp na MESMA aba (bug do teste de 6 dez 2026) — o link em
+  // nova aba mantém o Plana aberto. O wa.me redireciona para
+  // api.whatsapp.com por conta do WhatsApp; o link que o sistema gera
+  // continua sendo wa.me. Continua só template: nada é enviado sozinho.
   const abrirWhatsApp = () => {
     if (!linkZap) return;
     setCanalUsado("WhatsApp");
-    window.open(linkZap, "_blank", "noopener");
     toast("WhatsApp aberto com a mensagem pronta — depois de enviar, registre o contato aqui.");
   };
   const copiar = async () => {
@@ -116,7 +125,7 @@ export default function FollowupProposta({ org, p, quote, onRegistrado }: {
     </label>
     <p style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
       {linkZap
-        ? <button onClick={abrirWhatsApp}>WhatsApp</button>
+        ? <a href={linkZap} target="_blank" rel="noopener noreferrer" onClick={abrirWhatsApp} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", font: "inherit", fontWeight: 500, background: "var(--btn)", color: "var(--btnink)", border: "1px solid var(--btn)", borderRadius: 10, padding: "8px 16px", minHeight: 40, cursor: "pointer", textDecoration: "none" }}>WhatsApp</a>
         : <button disabled title="O cliente não tem telefone cadastrado">WhatsApp — sem telefone do cliente</button>}
       <button onClick={copiar}>Copiar{copiado ? " ✓ copiado" : ""}</button>
       <button disabled={!canalUsado || !p.contact_id || salvando} onClick={registrar}>
