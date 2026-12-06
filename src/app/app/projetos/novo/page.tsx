@@ -19,7 +19,7 @@ function NovoProjetoForm() {
   // pronta entrega). O cliente pode ser vinculado depois, na ficha do projeto.
   const [modo, setModo] = useState<"novo" | "existente" | "avulso">("novo"); const [cs, setCs] = useState<any[]>([]); const [csLoaded, setCsLoaded] = useState(false); const [cid, setCid] = useState("");
   const [c, setC] = useState({ name: "", phone: "", email: "", source: "", utm_source: "", utm_medium: "", utm_campaign: "", indicado_por: "" });
-  const [p, setP] = useState({ name: "", title: "", stage: "lead", value: "", due: "" });
+  const [p, setP] = useState({ name: "", title: "", stage: "lead", value: "", due: "", plan: "" });
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
   useEffect(() => { if (org) db().from("contacts").select("id,name").eq("org_id", org).order("name").then(x => { setCs(x.data ?? []); setCsLoaded(true); }); }, [org]);
   // "Novo projeto" de dentro da ficha do cliente (?cliente=<id>): já chega
@@ -37,15 +37,22 @@ function NovoProjetoForm() {
     if (modo === "avulso") contact = null;
     const v = parseFloat(p.value.replace(/\./g, "").replace(",", "."));
     const base = { org_id: org, contact_id: contact, title: p.title.trim(), stage: p.stage, value: isNaN(v) ? null : v, due_date: p.due || null };
-    // Nome do projeto (opcional, migration 0013_projeto_nome.sql). Enquanto
-    // a migration não for aplicada a coluna não existe: o insert tenta com
-    // o nome e, se o banco recusar por falta da coluna, grava sem ele para
-    // não travar a criação do projeto.
-    let y = await db().from("projects").insert({ ...base, name: p.name.trim() || null }).select("id").single();
+    // Nome do projeto (opcional, migration 0013) e entrega planejada
+    // (migration 0016). Enquanto a migration não for aplicada a coluna não
+    // existe: o insert tenta com o campo e, se o banco recusar por falta
+    // da coluna, grava sem ele para não travar a criação do projeto.
+    const comNome = { ...base, name: p.name.trim() || null, delivery_date: p.plan || null };
+    const semNome = { ...base, delivery_date: p.plan || null };
+    const semPlanejada = { ...base, name: p.name.trim() || null };
+    let y = await db().from("projects").insert(comNome).select("id").single();
     // PostgREST: "Could not find the 'name' column of 'projects' in the schema cache".
-    if (y.error && p.name.trim() && (y.error.message.includes("Could not find the 'name' column") || /column "name" of relation "projects" does not exist/.test(y.error.message))) {
-      y = await db().from("projects").insert(base).select("id").single();
+    if (y.error && (y.error.message.includes("Could not find the 'name' column") || /column "name" of relation "projects" does not exist/.test(y.error.message))) {
+      y = await db().from("projects").insert(semNome).select("id").single();
       if (!y.error) setMsg("Projeto criado, mas o nome não foi salvo: aplique a migration 0013_projeto_nome.sql no Supabase e o campo passa a funcionar.");
+    }
+    if (y.error && (y.error.message.includes("Could not find the 'delivery_date' column") || /column "delivery_date" of relation "projects" does not exist/.test(y.error.message))) {
+      y = await db().from("projects").insert(p.name.trim() ? semPlanejada : base).select("id").single();
+      if (!y.error) setMsg("Projeto criado, mas a entrega planejada não foi salva: aplique a migration 0016_entrega_planejada.sql no Supabase e o campo passa a funcionar.");
     }
     if (y.error) { setBusy(false); return setMsg(y.error.message); }
     await db().from("timeline_events").insert({ org_id: org, project_id: y.data.id, kind: "lead", title: modo === "avulso" ? "Projeto independente criado (sem cliente)" : `Projeto criado${c.source && modo === "novo" ? ` (${c.source})` : ""}` });
@@ -75,7 +82,9 @@ function NovoProjetoForm() {
         <label className="m">Ambiente*<input value={p.title} onChange={e => setP({ ...p, title: e.target.value })} placeholder="Ex.: Cozinha, Móvel da sala" /></label>
         <label className="m">Etapa inicial<select value={p.stage} onChange={e => setP({ ...p, stage: e.target.value })}>{STAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         <label className="m">Valor estimado (R$)<input value={p.value} onChange={e => setP({ ...p, value: e.target.value })} inputMode="decimal" placeholder="Opcional" /></label>
-        <label className="m">Entrega desejada<input type="date" value={p.due} onChange={e => setP({ ...p, due: e.target.value })} /></label></div></div>
+        <label className="m">Entrega desejada<input type="date" value={p.due} onChange={e => setP({ ...p, due: e.target.value, plan: p.plan || e.target.value })} /></label>
+        <label className="m">Entrega planejada<input type="date" value={p.plan} onChange={e => setP({ ...p, plan: e.target.value })} /></label>
+        <p className="m" style={{ gridColumn: "1 / -1" }}>A desejada é a data que o cliente pediu; a planejada é o compromisso da marcenaria — é ela que alimenta o sinalizador de prazo. Ao informar a desejada, a planejada já vem preenchida e pode ser ajustada.</p></div></div>
       {msg && <p className="err">{msg}</p>}
       <button disabled={!ok || busy} onClick={save}>{busy ? "Salvando…" : "Criar projeto"}</button> <Link href="/app/projetos" className="btn s">Cancelar</Link>
     </div></div>;

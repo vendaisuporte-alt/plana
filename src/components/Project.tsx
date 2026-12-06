@@ -11,6 +11,7 @@ import { calcularOpcao, resumoEscolha, descontoValido, DESCONTO_SEM_MONTAGEM_PAD
 import { useToast, DecimalInput } from "./ui";
 import ImportWizard from "./ImportWizard";
 import ArquivosProjeto from "./ArquivosProjeto";
+import PrazosProjeto from "./PrazosProjeto";
 import { abaInicialProjeto, lerAbaSalva, salvarAba, ABAS_PROJETO } from "@/lib/abas";
 
 // Fase UX: a página do projeto deixa de ser uma rolagem única e passa a ser
@@ -148,6 +149,7 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
         <div className="stat"><div className="l">Etapa</div><div className="v" style={{ fontSize: 20 }}>{stageLabel}</div></div>
         <div className="stat"><div className="l">Prazo</div><div className="v" style={{ fontSize: 20 }}>{pr.dias} dias úteis</div></div>
       </div>
+      <PrazosProjeto org={org} p={p} onSaved={onSaved} />
       <Aditivos org={org} p={p} ev={ev} onSaved={onSaved} />
       <h3 style={{ marginTop: 16 }}>Linha do tempo</h3>
       <div className="g" style={{ gridTemplateColumns: "1fr auto" }}><input placeholder="Anotação (combinado com o cliente, medição…)" value={note} onChange={e => setNote(e.target.value)} />
