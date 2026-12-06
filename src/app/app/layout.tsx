@@ -26,13 +26,16 @@ const P = {
 const Ic = ({ k }: { k: keyof typeof P }) => <svg viewBox="0 0 24 24" aria-hidden>{P[k]}</svg>;
 // Fase UX: navegação única, agrupada pelo trabalho (Operação / Gestão / Análise).
 // A Gestão inteira passa a ser alcançável pelo menu principal.
-// Projetista em pausa (dez/2026): o 3D saiu do menu — ficam a importação de
-// projeto e a calculadora de custos, dentro da própria tela do Projetista.
+// Projetista leitor (dez/2026): voltou ao menu como leitor do projeto
+// feito em outra ferramenta — peças, medidas, custos, alertas e desenho
+// esquemático. Não cria projeto nem desenha; o editor 3D continua
+// desativado atrás da flag PROJETISTA_LEITOR.
 const LINKS: { sec: string; items: { href: string; label: string; ic: keyof typeof P; exact?: boolean }[] }[] = [
   { sec: "Operação", items: [
     { href: "/app/hoje", label: "Hoje", ic: "hoje" },
     { href: "/app", label: "Funil", ic: "funil", exact: true },
     { href: "/app/projetos", label: "Projetos", ic: "proj" },
+    { href: "/app/projetista", label: "Projetista", ic: "d3" },
   ] },
   { sec: "Gestão", items: [
     { href: "/app/gestao", label: "Painel", ic: "pain", exact: true },
