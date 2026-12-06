@@ -5,7 +5,7 @@
 import { diasDeAtraso } from "./prazos";
 import {
   resumoPrazos, lembretesContrato, lembretesFornecedor, resumoFinanceiro,
-  montarAtencao, MAX_ITENS_GRUPO, ETAPAS_CONTRATO,
+  montarAtencao, rotuloProjeto, resumoHoje, MAX_ITENS_GRUPO, ETAPAS_CONTRATO,
   type ProjetoLembrete, type ContratoLembrete, type CompraLembrete, type FluxoLembrete,
 } from "./lembretes";
 
@@ -66,7 +66,7 @@ const p = (over: Partial<ProjetoLembrete> & { id: string }): ProjetoLembrete => 
   check("com contrato -> 'aguardando assinatura'", ap2?.detalhe === "Contrato gerado, aguardando assinatura", ap2);
   check("produção com assinado não lembra", !l.some(x => x.id === "contrato-pr1"));
   check("lead e orçamento não contam", !l.some(x => x.id === "contrato-ld1" || x.id === "contrato-or1"));
-  check("link vai para o projeto", ap1?.href === "/app/projetos/ap1");
+  check("link vai para a aba Contrato do projeto", ap1?.href === "/app/projetos/ap1?aba=contrato");
   check("cor é atenção (amarelo)", l.every(x => x.cor === "y"));
   check("consulta falhou (null) -> silêncio, sem falso positivo", lembretesContrato(projetos, null).length === 0);
   check("etapas do contrato começam no aprovado", (ETAPAS_CONTRATO as readonly string[]).includes("aprovado") && !(ETAPAS_CONTRATO as readonly string[]).includes("orcamento"));
@@ -144,6 +144,26 @@ const p = (over: Partial<ProjetoLembrete> & { id: string }): ProjetoLembrete => 
   const l = montarAtencao({ projetos: [], contratos: [], compras, fluxo: [], hoje: HOJE });
   check("7 atrasadas -> 5 linhas + 'e mais 2 entregas atrasadas'", l.length === 6 && l[5].titulo === "e mais 2 entregas atrasadas", l.map(x => x.titulo));
   check("limite é 5", MAX_ITENS_GRUPO === 5);
+}
+
+// 8 · Rótulo do projeto (achado do teste de 6 dez 2026): sempre o nome
+// do projeto, nunca o nome do cliente no lugar do nome.
+{
+  check("com nome -> 'nome — ambiente'", rotuloProjeto({ name: "Cozinha Planejada — Teste", title: "Cozinha" }) === "Cozinha Planejada — Teste — Cozinha");
+  check("sem nome -> só o ambiente, sem inventar cliente", rotuloProjeto({ name: null, title: "Cozinha" }) === "Cozinha");
+  check("sem nome nem ambiente -> 'Projeto'", rotuloProjeto({ name: null, title: null }) === "Projeto");
+  check("nome com ambiente vazio não deixa '—' solto", rotuloProjeto({ name: "Cozinha A", title: null }) === "Cozinha A");
+}
+
+// 9 · Texto do cabeçalho do Hoje (achado do teste de 6 dez 2026): "Tudo
+// em dia" só depois da carga terminar sem erro e confirmar que não há
+// pendência; com erro, não se afirma que está tudo em dia.
+{
+  check("0 itens sem erro -> 'Nada urgente por aqui.'", resumoHoje({ n: 0, erro: false }) === "Nada urgente por aqui.");
+  check("1 item -> singular", resumoHoje({ n: 1, erro: false }) === "1 item pede a sua atenção");
+  check("3 itens -> plural", resumoHoje({ n: 3, erro: false }) === "3 itens pedem a sua atenção");
+  check("0 itens COM erro -> não diz que está tudo em dia", resumoHoje({ n: 0, erro: true }) === "Não foi possível carregar as pendências.");
+  check("itens COM erro -> não diz que está tudo em dia", resumoHoje({ n: 2, erro: true }) === "Não foi possível carregar as pendências.");
 }
 
 console.log(`\n${ok} ok, ${fail} falhas`);

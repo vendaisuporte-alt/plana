@@ -12,7 +12,7 @@ import { useToast, DecimalInput } from "./ui";
 import ImportWizard from "./ImportWizard";
 import ArquivosProjeto from "./ArquivosProjeto";
 import PrazosProjeto from "./PrazosProjeto";
-import { abaInicialProjeto, lerAbaSalva, salvarAba, ABAS_PROJETO } from "@/lib/abas";
+import { abaInicialProjeto, lerAbaSalva, salvarAba, abaDaUrl, ABAS_PROJETO } from "@/lib/abas";
 
 // Fase UX: a página do projeto deixa de ser uma rolagem única e passa a ser
 // stepper + cartão de próximo passo + abas guiadas pela etapa. Nenhuma
@@ -53,7 +53,7 @@ function TabelaAmbientes({ rooms, setRooms, t, pr }: { rooms: Room[]; setRooms: 
   </div>;
 }
 
-export default function Project({ org, p, onSaved }: { org: string; p: any; onSaved: () => void }) {
+export default function Project({ org, p, onSaved, abaInicial }: { org: string; p: any; onSaved: () => void; abaInicial?: string | null }) {
   const toast = useToast();
   // A aba ativa fica guardada (localStorage, por projeto): ao recarregar,
   // a página volta na mesma aba (antes, voltava para a aba da etapa — quem
@@ -61,12 +61,20 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
   // inicializador pode ter rodado na pré-renderização do servidor, sem
   // acesso ao storage — por isso o efeito de montagem relê a aba guardada
   // no cliente e aplica; ele é declarado antes do efeito que grava.
-  const [tab, setTab] = useState(() => abaInicialProjeto(p.stage ?? "lead", lerAbaSalva(p.id)));
+  // A aba pedida na URL (?aba=contrato) tem precedência sobre a guardada:
+  // um link pode pedir uma aba — ex.: o lembrete "Contrato sem assinar"
+  // do Hoje abre a aba Contrato (achado do teste de 6 dez 2026: o link
+  // abria a Visão geral). Depois de aplicada, ela é guardada como as
+  // outras (o efeito que grava roda em seguida), então o reload
+  // continua nela.
+  const [tab, setTab] = useState(() => abaDaUrl(abaInicial) ?? abaInicialProjeto(p.stage ?? "lead", lerAbaSalva(p.id)));
   useEffect(() => {
+    const daUrl = abaDaUrl(abaInicial);
+    if (daUrl) { setTab(daUrl); return; }
     const salva = lerAbaSalva(p.id);
     if (salva && ABAS_PROJETO.includes(salva)) setTab(salva);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.id]);
+  }, [p.id, abaInicial]);
   useEffect(() => { salvarAba(p.id, tab); }, [tab, p.id]);
   const [tl, setTl] = useState<any[]>([]); const [note, setNote] = useState("");
   const [rooms, setRooms] = useState<Room[]>([{ n: "Cozinha", ml: 6, ac: Object.keys(DEFAULT_TABLE.ac)[0], fp: false, led: false, gav: 4 }]);

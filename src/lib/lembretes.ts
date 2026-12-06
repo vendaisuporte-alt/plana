@@ -60,8 +60,16 @@ export const ETAPAS_CONTRATO = ["aprovado", "producao", "instalacao", "posvenda"
  *  linha "e mais N…" leva à tela cheia. O Hoje não pode lotar. */
 export const MAX_ITENS_GRUPO = 5;
 
-function rotuloProjeto(p: { name?: string | null; title?: string | null }): string {
-  return p.name ? `${p.name} — ${p.title ?? ""}`.trim() : (p.title ?? "Projeto");
+/** Rótulo do projeto: sempre o nome do projeto (com o ambiente), nunca
+ *  o nome do cliente no lugar do nome do projeto. Sem nome, só o
+ *  ambiente ("Cozinha"); o cliente, quando aparece, vai como subtítulo
+ *  separado — nunca no lugar do nome (achado do teste de 6 dez 2026:
+ *  "Cliente Teste Muse — Cozinha" no lugar de "Cozinha"). */
+export function rotuloProjeto(p: { name?: string | null; title?: string | null }): string {
+  const nome = p.name?.trim();
+  const titulo = p.title?.trim();
+  if (nome && titulo) return `${nome} — ${titulo}`;
+  return nome || titulo || "Projeto";
 }
 
 function plural(n: number, um: string, varios: string): string {
@@ -115,7 +123,9 @@ export function lembretesContrato(
       cor: "y",
       titulo: `Contrato sem assinar — ${rotuloProjeto(p)}`,
       detalhe: doProjeto.length ? "Contrato gerado, aguardando assinatura" : "Contrato ainda não gerado",
-      href: `/app/projetos/${p.id}`,
+      // ?aba=contrato: abre a aba Contrato do projeto certo (achado do
+      // teste de 6 dez 2026: o link abria a Visão geral).
+      href: `/app/projetos/${p.id}?aba=contrato`,
     });
   }
   return out;
@@ -187,6 +197,18 @@ function limitar(itens: Lembrete[], href: string, singular: string, pluralForma:
     ...itens.slice(0, MAX_ITENS_GRUPO),
     { id: `mais-${itens[0].tipo}`, tipo: itens[0].tipo, cor: itens[0].cor, titulo: `e mais ${resto === 1 ? `1 ${singular}` : `${resto} ${pluralForma}`}`, href },
   ];
+}
+
+/** Texto do cabeçalho do Hoje. "Tudo em dia" só vale quando a carga
+ *  terminou SEM erro e confirmou que não há pendência: se alguma
+ *  consulta falhou, o resumo pode estar incompleto — afirmar que está
+ *  tudo em dia seria mentir (achado do teste de 6 dez 2026: a primeira
+ *  carga mostrou o estado vazio antigo). A tela mostra skeleton
+ *  enquanto carrega; com erro, este texto + a mensagem no card. */
+export function resumoHoje(args: { n: number; erro: boolean }): string {
+  if (args.erro) return "Não foi possível carregar as pendências.";
+  if (args.n === 0) return "Nada urgente por aqui.";
+  return `${args.n} ${args.n === 1 ? "item pede" : "itens pedem"} a sua atenção`;
 }
 
 /**

@@ -39,6 +39,16 @@ export function abaInicialProjeto(stage: string | null | undefined, salva: strin
   return TAB_POR_ETAPA[stage ?? "lead"] ?? "visao";
 }
 
+/** Aba pedida na URL (?aba=contrato): só vale se for uma aba conhecida.
+ *  Um link pode pedir uma aba — ex.: o lembrete "Contrato sem assinar"
+ *  do Hoje abre a aba Contrato do projeto certo (achado do teste de
+ *  6 dez 2026: o link abria a Visão geral). Valor desconhecido = null,
+ *  e aí vale a aba guardada ou a da etapa, como antes. */
+export function abaDaUrl(param: string | null | undefined): string | null {
+  if (param && ABAS_PROJETO.includes(param)) return param;
+  return null;
+}
+
 /** Lê a aba guardada do projeto (null sem nada guardado ou sem storage).
  * O `storage` é injetável para testes — sem ele, usa o localStorage. */
 export function lerAbaSalva(projectId: string, storage?: { getItem(k: string): string | null }): string | null {

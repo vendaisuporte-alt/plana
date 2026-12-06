@@ -18,6 +18,7 @@ export function Contrato({ org, p, ev }: { org: string; p: any; ev: Ev }) {
   const toast = useToast();
   const [q, setQ] = useState<any>(null); const [c, setC] = useState<any>(null); const [body, setBody] = useState(""); const [pay, setPay] = useState<any[]>([]);
   const [formaCron, setFormaCron] = useState("Pix");
+  const [gerandoCron, setGerandoCron] = useState(false);
   const [tpl, setTpl] = useState<any>(null); const [orgD, setOrgD] = useState<any>(null); const [cliD, setCliD] = useState<any>(null);
   const load = async () => {
     const a = (await db().from("quotes").select("id,total,data").eq("project_id", p.id).eq("status", "aprovada").order("version", { ascending: false }).limit(1)).data?.[0] ?? null; setQ(a);
@@ -52,10 +53,22 @@ export function Contrato({ org, p, ev }: { org: string; p: any; ev: Ev }) {
     if (r.error) return toast(r.error.message, "err"); await ev("contrato", "Contrato gerado"); load(); toast(tpl ? `Contrato gerado a partir do modelo “${tpl.name}”` : "Contrato gerado");
   }
   async function parcelas() {
-    if (!q) return; const t = Number(q.total);
-    const rows = [{ descricao: "Entrada (50%)", valor: t / 2, vencimento: hoje() }, ...[1, 2, 3, 4].map(i => ({ descricao: `Parcela ${i}/4`, valor: t / 8, vencimento: addDias(30 * i) }))]
-      .map(x => ({ ...x, org_id: org, project_id: p.id, contract_id: c?.id ?? null, forma: formaCron }));
-    const r = await db().from("payments").insert(rows); if (r.error) return toast(r.error.message, "err"); await ev("financeiro", "Cronograma de pagamentos gerado"); load(); toast("Cronograma de pagamentos gerado");
+    if (!q || gerandoCron) return; setGerandoCron(true);
+    try {
+      // Idempotência: o cronograma já foi gerado 3 vezes para o mesmo
+      // projeto (teste de 6 dez 2026: 15 linhas em payments, 3 cópias
+      // idênticas do mesmo cronograma) — o botão some quando há parcelas,
+      // mas um duplo clique antes do reload inseria de novo, e a Agenda
+      // de hoje mostrava a mesma entrada 3 vezes. Reconsulta antes de
+      // inserir e não gera duas vezes. As cópias antigas continuam no
+      // banco (não se apaga dado do usuário); a Agenda as deduplica.
+      const existentes = (await db().from("payments").select("id").eq("project_id", p.id).limit(1)).data ?? [];
+      if (existentes.length) { toast("O cronograma de pagamentos já existe para este projeto."); return; }
+      const t = Number(q.total);
+      const rows = [{ descricao: "Entrada (50%)", valor: t / 2, vencimento: hoje() }, ...[1, 2, 3, 4].map(i => ({ descricao: `Parcela ${i}/4`, valor: t / 8, vencimento: addDias(30 * i) }))]
+        .map(x => ({ ...x, org_id: org, project_id: p.id, contract_id: c?.id ?? null, forma: formaCron }));
+      const r = await db().from("payments").insert(rows); if (r.error) return toast(r.error.message, "err"); await ev("financeiro", "Cronograma de pagamentos gerado"); load(); toast("Cronograma de pagamentos gerado");
+    } finally { setGerandoCron(false); }
   }
   async function pago(x: any) { await db().from("payments").update({ status: "pago", pago_em: new Date().toISOString() }).eq("id", x.id); await ev("pagamento", `Pago: ${x.descricao} (${brl(Number(x.valor))})`); load(); toast(`Pago: ${x.descricao} (${brl(Number(x.valor))})`); }
   async function estornar(x: any) { await db().from("payments").update({ status: "pendente", pago_em: null }).eq("id", x.id); await ev("pagamento", `Estornado: ${x.descricao} (${brl(Number(x.valor))})`); load(); toast(`Estornado: ${x.descricao}`); }
@@ -72,7 +85,7 @@ export function Contrato({ org, p, ev }: { org: string; p: any; ev: Ev }) {
         <p>{c.status !== "assinado" && <button className="s" onClick={async () => { const r = await db().from("contracts").update({ body }).eq("id", c.id); toast(r.error ? r.error.message : "Texto salvo", r.error ? "err" : "ok"); }}>Salvar texto</button>} <span className="m">{c.status === "assinado" ? `Assinado por ${c.signed_by}` : <>Link para assinatura: <a href={`/c/${c.share_token}`} target="_blank">{`/c/${c.share_token}`}</a></>}</span></p></>}
       {!pay.length ? <div className="f" style={{ alignItems: "end" }}>
         <label>Forma de pagamento do cronograma<select value={formaCron} onChange={e => setFormaCron(e.target.value)}>{FORMAS.map(k => <option key={k} value={k}>{k}</option>)}</select></label>
-        <p><button className="s" onClick={parcelas}>Gerar cronograma de pagamentos (entrada 50% + 4 parcelas)</button></p>
+        <p><button className="s" onClick={parcelas} disabled={gerandoCron}>Gerar cronograma de pagamentos (entrada 50% + 4 parcelas)</button></p>
       </div> : <>
         <div className="stats">
           <div className="stat"><div className="l">Valor do projeto</div><div className="v">{brl(tot)}</div></div>

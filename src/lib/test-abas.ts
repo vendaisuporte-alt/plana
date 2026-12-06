@@ -3,7 +3,7 @@
 // storage injetável para testes; o componente usa o localStorage real).
 // Compilar: npx tsc src/lib/test-abas.ts src/lib/abas.ts --outDir /tmp/abas-teste --module commonjs --target es2020 --skipLibCheck
 // Rodar: node /tmp/abas-teste/test-abas.js
-import { chaveAbaProjeto, abaInicialProjeto, ABAS_PROJETO, lerAbaSalva, salvarAba } from "./abas";
+import { chaveAbaProjeto, abaInicialProjeto, abaDaUrl, ABAS_PROJETO, lerAbaSalva, salvarAba } from "./abas";
 
 let ok = 0, fail = 0;
 function check(nome: string, cond: boolean, extra?: unknown) {
@@ -30,6 +30,19 @@ check("etapa desconhecida abre em visao", abaInicialProjeto("x", null) === "visa
 check("aba guardada importar volta em importar", abaInicialProjeto("aprovado", "importar") === "importar");
 check("aba guardada arquivos volta em arquivos", abaInicialProjeto("lead", "arquivos") === "arquivos");
 check("aba guardada vale em qualquer etapa", abaInicialProjeto("orcamento", "financeiro") === "financeiro");
+
+// 4 · Aba pedida na URL (?aba=contrato) — achado do teste de 6 dez
+// 2026: o lembrete "Contrato sem assinar" do Hoje abria a Visão geral.
+// A URL tem precedência sobre a aba guardada; valor desconhecido não
+// vale (cai para a guardada ou a da etapa).
+check("?aba=contrato vale", abaDaUrl("contrato") === "contrato");
+check("?aba=importar vale", abaDaUrl("importar") === "importar");
+check("?aba=inexistente não vale", abaDaUrl("inexistente") === null);
+check("?aba vazio não vale", abaDaUrl(null) === null && abaDaUrl("") === null && abaDaUrl(undefined) === null);
+check("toda aba válida passa na URL", ABAS_PROJETO.every(a => abaDaUrl(a) === a));
+check("URL vence a guardada", (abaDaUrl("contrato") ?? abaInicialProjeto("aprovado", "visao")) === "contrato");
+check("sem URL, vale a guardada", (abaDaUrl(null) ?? abaInicialProjeto("aprovado", "importar")) === "importar");
+check("sem URL nem guardada, vale a da etapa", (abaDaUrl(null) ?? abaInicialProjeto("aprovado", null)) === "contrato");
 
 // 4 · Aba guardada inválida cai para a aba da etapa (não quebra).
 check("aba inválida cai para a etapa", abaInicialProjeto("aprovado", "nao-existe") === "contrato");
