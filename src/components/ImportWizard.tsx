@@ -9,6 +9,8 @@ import { computeCost, priceFromCost, avgPrice, type MaterialInfo } from "@/lib/i
 import { conferirAlertas } from "@/lib/alertas";
 import { AlertasLista } from "./Alertas";
 import { filtrarListaCompras, resumoEscolha } from "@/lib/opcoes";
+import { avisoSubstituicao } from "@/lib/import/substituicao";
+import { chavePrevia, serializarPrevia, parsePrevia } from "@/lib/import/preview";
 
 // Etapa de importação do projeto, em 4 passos claros:
 // 1. subir o arquivo → 2. ver o que o sistema entendeu → 3. conciliar os
@@ -41,6 +43,30 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
   // a lista de compras traz só os materiais da opção escolhida.
   const [escolha, setEscolha] = useState<any>(null);
   const [excluidos, setExcluidos] = useState<string[]>([]);
+  // Importação atual do projeto: confirmar uma nova importação SUBSTITUI
+  // esta (não soma) — o aviso abaixo mostra o que será trocado. Sem peças
+  // importadas, não há nada a substituir e o aviso não aparece.
+  const [atual, setAtual] = useState<{ pecas: number; arquivo: string | null; data: string | null } | null>(null);
+  const [removerArmado, setRemoverArmado] = useState(false);
+  // Prévia guardada na sessão: se a página recarregar ou a aba trocar, a
+  // prévia volta — o arquivo em si não fica guardado, então confirmar
+  // exige reenviar o arquivo.
+  const [prevRestaurada, setPrevRestaurada] = useState<string | null>(null);
+
+  const loadAtual = async () => {
+    const n = (await db().from("parts").select("id", { count: "exact", head: true }).eq("project_id", projectId)).count ?? 0;
+    const imp = (await db().from("imports").select("filename,created_at").eq("project_id", projectId).gt("rows", 0).order("created_at", { ascending: false }).limit(1)).data?.[0] ?? null;
+    setAtual(n > 0 || imp ? { pecas: n, arquivo: imp?.filename ?? null, data: imp?.created_at ?? null } : null);
+  };
+  useEffect(() => {
+    loadAtual();
+    // Restaura a prévia da sessão (se a página recarregou no meio da
+    // importação). O arquivo não volta — só o que foi lido dele.
+    try {
+      const guardada = parsePrevia(sessionStorage.getItem(chavePrevia(projectId)));
+      if (guardada) { setPrev(guardada.prev as Prev); setPrevRestaurada(guardada.fileName); }
+    } catch { /* sem storage */ }
+  }, [org, projectId]);
 
   useEffect(() => {
     db().from("materials").select("id,name,type,unit,thickness_mm").eq("org_id", org).eq("active", true).order("name").then(r => setMats(r.data ?? []));
@@ -103,13 +129,18 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
       // A prévia só entra na tela com o formato esperado (peças e materiais
       // como listas). Sem isso, mostra o erro em toast — nunca derruba a página.
       if (!Array.isArray(r.parts) || !Array.isArray(r.materials)) return toast("Não consegui ler a prévia deste arquivo — o formato veio incompleto. Confira se é o XML do Promob ou o CSV do OpenCutList.", "err");
-      setPrev(r);
+      setPrev(r); setPrevRestaurada(null);
+      // Guarda a prévia na sessão: se a página recarregar, ela volta.
+      try { const raw = serializarPrevia(file.name, r); if (raw) sessionStorage.setItem(chavePrevia(projectId), raw); } catch { /* sem storage */ }
     } catch (e) {
       toast(e instanceof Error ? e.message : "Falha ao ler o arquivo: " + String(e), "err");
     } finally { setBusy(false); }
   }
   async function confirm() {
     if (!prev) return;
+    // A prévia pode ter voltado da sessão sem o arquivo (o navegador não
+    // guarda o arquivo): confirmar exige reenviar o arquivo.
+    if (!file) return toast("Reenvie o arquivo para confirmar — a prévia voltou da sessão, mas o arquivo não fica guardado no navegador.", "err");
     const missing = (prev.materials ?? []).filter(m => !map[m.name]);
     if (missing.length) return toast(`Falta conciliar: ${missing.map(m => m.name).join(", ")}`, "err");
     setBusy(true);
@@ -117,9 +148,27 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     try {
       const r = await callImport(false, { mappings: JSON.stringify(map), newMaterials: JSON.stringify(newMaterials) });
       if (r.error) return toast(r.error, "err");
-      setResult(r); toast("Importação confirmada");
+      setResult(r); loadAtual();
+      try { sessionStorage.removeItem(chavePrevia(projectId)); } catch { /* sem storage */ }
+      toast(r.substituido ? `Importação confirmada — ${r.substituido.texto}` : "Importação confirmada");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Falha ao confirmar a importação: " + String(e), "err");
+    } finally { setBusy(false); }
+  }
+  // Desfazer a importação: remove as peças e o plano de corte atuais, sem
+  // apagar o projeto. O registro e o arquivo original ficam na aba Arquivos.
+  async function removerImportacao() {
+    if (!removerArmado) { setRemoverArmado(true); return; }
+    setRemoverArmado(false); setBusy(true);
+    try {
+      const r = await fetch(`/api/import?org_id=${org}&project_id=${projectId}`, { method: "DELETE", headers: { Authorization: `Bearer ${await bearer()}` } });
+      const j = await r.json();
+      if (!r.ok) return toast(j.error ?? "Falha ao remover a importação.", "err");
+      setPrev(null); setResult(null); setAtual(null);
+      try { sessionStorage.removeItem(chavePrevia(projectId)); } catch { /* sem storage */ }
+      toast(j.removido ? j.removido.texto : "Nenhuma importação para remover.");
+    } catch (e) {
+      toast("Falha ao remover a importação: " + String(e), "err");
     } finally { setBusy(false); }
   }
   async function suggestWithAI() {
@@ -172,14 +221,19 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     {/* Passo 1 — subir o arquivo */}
     <h3>1 · Suba o arquivo do projeto</h3>
     <p className="m">XML do orçamento do Promob (Orçamento → Enviar Para → Arquivo XML) ou CSV da lista de peças do SketchUp (OpenCutList → Export). O arquivo .promob ou .skp é fechado — entra só como anexo, e a tela orienta como exportar o arquivo legível.</p>
-    <div className="g"><input type="file" accept=".xml,.csv,.txt,.promob,.skp,.skb" onChange={e => { setFile(e.target.files?.[0] ?? null); setPrev(null); setResult(null); }} />
+    <div className="g"><input type="file" accept=".xml,.csv,.txt,.promob,.skp,.skb" onChange={e => { setFile(e.target.files?.[0] ?? null); setPrev(null); setResult(null); setPrevRestaurada(null); try { sessionStorage.removeItem(chavePrevia(projectId)); } catch { /* sem storage */ } }} />
       <select value={src} onChange={e => setSrc(e.target.value)}>{["promob", "mobuss", "sketchup", "generic"].map(s => <option key={s}>{s}</option>)}</select>
       <select value={unit} onChange={e => setUnit(e.target.value)}>{["mm", "cm", "m", "in"].map(s => <option key={s}>{s}</option>)}</select>
       <button disabled={!file || busy} onClick={preview}>{busy ? "Lendo…" : "Ler arquivo"}</button></div>
+    {atual && <div style={{ marginTop: 12, border: "1px solid var(--warn, #d97706)", borderRadius: 8, padding: "10px 12px" }}>
+      <p className="m" style={{ margin: 0 }}>⚠ {avisoSubstituicao([{ filename: atual.arquivo, pecas: atual.pecas }])}{atual.data ? ` (importada em ${new Date(atual.data).toLocaleDateString("pt-BR")})` : ""}</p>
+      <p style={{ margin: "8px 0 0" }}><button className="s" disabled={busy} onClick={removerImportacao}>{removerArmado ? "Clique de novo para confirmar a remoção" : "Remover importação atual"}</button> <span className="m">Remove só as peças e o plano de corte importados — o projeto, o arquivo original e o resto não mudam.</span></p>
+    </div>}
 
     {/* Passo 2 — prévia do que foi entendido */}
     {prev && <div>
       <h3 style={{ marginTop: 16 }}>2 · O que o sistema entendeu</h3>
+      {prevRestaurada && <p className="m">Prévia restaurada de “{prevRestaurada}” — a página recarregou no meio da importação. O arquivo não fica guardado no navegador: reenvie o mesmo arquivo para confirmar.</p>}
       <p><b>{prev.parts.length} peças</b> · {prev.sheets} chapas · aproveitamento {(prev.utilization * 100).toFixed(0)}%
         {(prev.oversize ?? []).length ? <span className="m"> · {(prev.oversize ?? []).length} peça(s) maior(es) que a chapa</span> : null}</p>
       {(prev.warnings ?? []).map((w, i) => <p key={i} className="m">⚠ {w}</p>)}
@@ -226,6 +280,7 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     {/* Passo 4 — resultado */}
     {result && result.cost && <div>
       <h3 style={{ marginTop: 16 }}>Resultado da importação</h3>
+      {result.substituido && <p className="m">✓ {result.substituido.texto}</p>}
       <div className="sc"><table><tbody>
         <tr><th>Material</th><th>Chapas</th><th>Área</th><th>Preço médio</th><th>Custo</th></tr>
         {result.cost.groups.map((g: any, i: number) => <tr key={i}>

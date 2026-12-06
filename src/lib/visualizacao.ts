@@ -193,3 +193,23 @@ export function layoutBlocos(amb: VisAmbiente): LayoutBlocos {
 }
 
 export const fmtM = (mm: number) => `${(mm / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
+
+// ---- Desenho responsivo (tela estreita) ----
+// O SVG do desenho tinha largura fixa (760 px) dentro de um contêiner com
+// rolagem horizontal: em janela estreita (886 px no teste em produção de
+// 6 dez 2026) só um pedaço do desenho aparecia — um único retângulo
+// sólido, sem divisões, rótulos ou linha da parede. Agora o SVG usa
+// viewBox e ocupa 100% da largura do cartão (limitado à largura natural),
+// então o desenho inteiro sempre cabe na tela e escala junto — no
+// celular, sem rolagem lateral. O resumo em texto abaixo do desenho
+// continua mostrando as medidas, para nada se perder quando o desenho
+// fica pequeno.
+
+/** viewBox do SVG a partir da largura/altura naturais do desenho. */
+export const viewBoxSvg = (width: number, height: number) => `0 0 ${width} ${height}`;
+
+/** Fator de escala do desenho dentro do cartão (1 = tamanho natural). */
+export function escalaParaContainer(containerPx: number, naturalPx: number): number {
+  if (!(containerPx > 0) || !(naturalPx > 0)) return 1;
+  return Math.min(1, containerPx / naturalPx);
+}

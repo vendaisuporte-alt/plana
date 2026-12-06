@@ -5,6 +5,41 @@ import { parsePromobXml, detectImportFile } from "@/lib/import/xml";
 import { normName } from "@/lib/import/match";
 import { computeCost, type MaterialInfo } from "@/lib/import/cost";
 import { plan } from "@/lib/cutting";
+import { resumoSubstituicao } from "@/lib/import/substituicao";
+
+// Reimportação substitui, nunca soma em silêncio (teste em produção de
+// 6 dez 2026: reimportar o mesmo XML duplicou as peças, 8 → 16).
+// Remove as peças e o plano de corte das importações anteriores com peças
+// e marca os registros (rows = 0 + data.substituida_em/removida_em) — o
+// registro e o arquivo original ficam na aba Arquivos, para o arquivo não
+// se perder. Anexos e registros sem peças (rows = 0) não são tocados.
+// Devolve o resumo do que saiu, para a tela mostrar com números.
+async function removerImportacoesAnteriores(
+  sb: NonNullable<ReturnType<typeof userClient>>,
+  project_id: string,
+  motivo: "substituida" | "removida",
+  substituidaPor?: string,
+  excetoId?: string,
+): Promise<{ filename: string | null; pecas: number }[]> {
+  let q = sb.from("imports").select("id,filename,rows,data").eq("project_id", project_id).gt("rows", 0);
+  // Na confirmação, a importação nova já foi gravada — ela não pode entrar
+  // na lista do que será removido.
+  if (excetoId) q = q.neq("id", excetoId);
+  const anteriores = (await q).data ?? [];
+  const out: { filename: string | null; pecas: number }[] = [];
+  for (const ant of anteriores) {
+    const n = (await sb.from("parts").select("id", { count: "exact", head: true }).eq("import_id", ant.id)).count ?? 0;
+    out.push({ filename: ant.filename ?? null, pecas: n });
+    await sb.from("parts").delete().eq("import_id", ant.id);
+    await sb.from("cutting_plans").delete().eq("import_id", ant.id);
+    const marca = motivo === "substituida" ? "substituida_em" : "removida_em";
+    await sb.from("imports").update({
+      rows: 0,
+      data: { ...(ant.data ?? {}), [marca]: new Date().toISOString(), ...(substituidaPor ? { substituida_por: substituidaPor } : {}) },
+    }).eq("id", ant.id);
+  }
+  return out;
+}
 
 // POST multipart: file, org_id, project_id, source (promob|mobuss|sketchup|generic), unit, mapping (JSON, opcional), dry=1 (só prévia)
 // Confirmar: mappings (JSON: nome importado -> material_id ou "novo"), newMaterials (JSON: [{name, type, thickness_mm}]), labor (mão de obra em R$), params (JSON {mg,rt,im,vd})
@@ -74,6 +109,11 @@ export async function POST(req: NextRequest) {
   for (let i = 0; i < rows.length; i += 500) { const e = (await sb.from("parts").insert(rows.slice(i, i + 500))).error; if (e) return NextResponse.json({ error: e.message }, { status: 500 }); }
   await sb.from("cutting_plans").insert({ org_id, project_id, import_id: imp.data.id, sheet_w: cp.W, sheet_h: cp.H, sheets: cp.total, utilization: cp.utilization, data: cp.groups });
 
+  // A importação nova já está gravada: agora a anterior sai (peças e plano
+  // de corte), para a reimportação substituir em vez de somar. Se a
+  // gravação acima tivesse falhado, a anterior ficaria intacta.
+  const substituido = resumoSubstituicao(await removerImportacoesAnteriores(sb, project_id, "substituida", imp.data.id, imp.data.id));
+
   // Custo com os preços reais cadastrados (preço por fornecedor / preço médio).
   const mats = (await sb.from("materials").select("id,name,type,unit,thickness_mm").eq("org_id", org_id).eq("active", true)).data ?? [];
   const prices = (await sb.from("material_prices").select("material_id,price,unit,suppliers(name)").eq("org_id", org_id)).data ?? [];
@@ -87,5 +127,19 @@ export async function POST(req: NextRequest) {
   const cost = computeCost(costParts as any, infos, { edgePricePerM: edgePrice });
   await sb.from("imports").update({ data: { path: importPath, cost, mappings: resolved } }).eq("id", imp.data.id);
   await sb.from("timeline_events").insert({ org_id, project_id, kind: "pecas_importadas", title: `Projeto importado: ${parts.length} peças, ${cp.total} chapas, custo ${cost.totalCost.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 })}`, data: { import_id: imp.data.id } });
-  return NextResponse.json({ import_id: imp.data.id, kind: det.kind, ...summary, cost });
+  return NextResponse.json({ import_id: imp.data.id, kind: det.kind, ...summary, cost, substituido });
+}
+
+// DELETE ?org_id=&project_id= — remove a importação atual do projeto
+// (peças e plano de corte), sem apagar o projeto: o registro e o arquivo
+// original ficam na aba Arquivos. É o "desfazer" da importação.
+export async function DELETE(req: NextRequest) {
+  const sb = userClient(req); if (!sb) return NextResponse.json({ error: "não autenticado" }, { status: 401 });
+  const { searchParams } = new URL(req.url);
+  const org_id = searchParams.get("org_id"), project_id = searchParams.get("project_id");
+  if (!org_id || !project_id) return NextResponse.json({ error: "informe org_id e project_id" }, { status: 400 });
+  const proj = await sb.from("projects").select("id").eq("id", project_id).eq("org_id", org_id).maybeSingle();
+  if (proj.error || !proj.data) return NextResponse.json({ error: "projeto não encontrado" }, { status: 404 });
+  const removido = resumoSubstituicao(await removerImportacoesAnteriores(sb, project_id, "removida"), "remover");
+  return NextResponse.json({ removido });
 }
