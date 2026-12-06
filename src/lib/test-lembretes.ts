@@ -1,6 +1,6 @@
 // Teste dos lembretes inteligentes do Hoje (src/lib/lembretes.ts) —
 // roda em Node puro.
-// Compilar: npx tsc src/lib/prazos.ts src/lib/pricing.ts src/lib/lembretes.ts src/lib/test-lembretes.ts --outDir /tmp/lembretes-teste --module commonjs --target es2020
+// Compilar: npx tsc src/lib/prazos.ts src/lib/pricing.ts src/lib/gestao.ts src/lib/followup.ts src/lib/lembretes.ts src/lib/test-lembretes.ts --outDir /tmp/lembretes-teste --module commonjs --target es2020 --skipLibCheck
 // Rodar: node /tmp/lembretes-teste/test-lembretes.js
 import { diasDeAtraso } from "./prazos";
 import {
@@ -153,6 +153,27 @@ const p = (over: Partial<ProjetoLembrete> & { id: string }): ProjetoLembrete => 
   check("sem nome -> só o ambiente, sem inventar cliente", rotuloProjeto({ name: null, title: "Cozinha" }) === "Cozinha");
   check("sem nome nem ambiente -> 'Projeto'", rotuloProjeto({ name: null, title: null }) === "Projeto");
   check("nome com ambiente vazio não deixa '—' solto", rotuloProjeto({ name: "Cozinha A", title: null }) === "Cozinha A");
+}
+
+// 10 · Follow-up de propostas paradas no Hoje (src/lib/followup.ts):
+// só as devidas entram; as que aguardam não aparecem aqui (o dono vê
+// o próximo contato na aba Orçamento). Sem propostas, nada muda.
+{
+  const propostas = [
+    { id: "q1", project_id: "p1", status: "enviada", version: 1, total: 20000, created_at: "2026-12-01T10:00:00.000Z", project: { name: "Cozinha Planejada", title: "Cozinha" } },
+    { id: "q2", project_id: "p2", status: "enviada", version: 1, total: 4417, created_at: "2026-12-05T10:00:00.000Z", project: { name: "Quarto", title: "Quarto" } },
+  ];
+  const l = montarAtencao({ projetos: [], contratos: [], compras: [], fluxo: [], propostas, contatosFollowup: [], hoje: HOJE });
+  check("só a parada há 5 dias entra no Hoje", l.length === 1 && l[0].tipo === "followup" && l[0].id === "followup-p1", l);
+  check("link do follow-up abre a aba Orçamento", l[0]?.href === "/app/projetos/p1?aba=orcamento", l[0]);
+  const l2 = montarAtencao({ projetos: [], contratos: [], compras: [], fluxo: [], hoje: HOJE });
+  check("sem propostas: nada de follow-up, sem quebrar", l2.length === 0);
+  const l3 = montarAtencao({
+    projetos: [], contratos: [], compras: [], fluxo: [], propostas,
+    contatosFollowup: [{ project_id: "p1", kind: "followup-resposta", created_at: "2026-12-04T10:00:00.000Z" }],
+    hoje: HOJE,
+  });
+  check("cliente respondeu: follow-up some do Hoje", l3.length === 0, l3);
 }
 
 // 9 · Texto do cabeçalho do Hoje (achado do teste de 6 dez 2026): "Tudo
