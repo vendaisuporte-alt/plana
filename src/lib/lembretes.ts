@@ -16,10 +16,11 @@
 import { estadoPrazo, diasDeAtraso, hojeLocal } from "./prazos";
 import { brl } from "./pricing";
 import { round2 } from "./gestao";
+import { lembretesFollowup, type FollowupQuote, type FollowupContato } from "./followup";
 
 export type Lembrete = {
   id: string;
-  tipo: "prazo-atraso" | "prazo-alerta" | "contrato" | "fornecedor" | "conta" | "recebimento";
+  tipo: "prazo-atraso" | "prazo-alerta" | "contrato" | "fornecedor" | "conta" | "recebimento" | "followup";
   cor: "r" | "y";
   titulo: string;
   detalhe?: string;
@@ -230,15 +231,21 @@ export function resumoHoje(args: { n: number; erro: boolean }): string {
 /**
  * Monta a lista "Atenção agora" do Hoje, na ordem de prioridade:
  * prazo em atraso, conta vencida, recebimento vencido, fornecedor
- * atrasado, prazo em alerta, contrato sem assinar. Os prazos entram
- * como linhas de resumo (a contagem) — o detalhe por projeto continua
- * na seção "Prazos", sem card duplicado. Lista vazia = tudo em dia.
+ * atrasado, prazo em alerta, contrato sem assinar, proposta parada
+ * (follow-up devido). Os prazos entram como linhas de resumo (a
+ * contagem) — o detalhe por projeto continua na seção "Prazos", sem
+ * card duplicado. Lista vazia = tudo em dia.
  */
 export function montarAtencao(args: {
   projetos: ProjetoLembrete[];
   contratos: ContratoLembrete[] | null;
   compras: CompraLembrete[];
   fluxo: FluxoLembrete[];
+  /** Propostas enviadas (para o follow-up) — opcional: sem elas, o
+   *  follow-up simplesmente não aparece no Hoje. */
+  propostas?: FollowupQuote[];
+  /** Contatos de follow-up registrados (interactions kind followup%). */
+  contatosFollowup?: FollowupContato[];
   hoje?: string;
 }): Lembrete[] {
   const hoje = args.hoje ?? hojeLocal();
@@ -271,5 +278,13 @@ export function montarAtencao(args: {
     href: "#prazos",
   });
   out.push(...limitar(lembretesContrato(args.projetos, args.contratos), "/app/projetos", "contrato sem assinar", "contratos sem assinar"));
+  // Follow-up de propostas paradas (src/lib/followup.ts): só as devidas
+  // entram no Hoje — as que aguardam o próximo contato aparecem na aba
+  // Orçamento do projeto. 3º contato em vermelho, 1º/2º em amarelo.
+  if (args.propostas) {
+    const fw = lembretesFollowup({ quotes: args.propostas, contatos: args.contatosFollowup ?? [], hoje })
+      .map(f => ({ ...f, tipo: "followup" as const }));
+    out.push(...limitar(fw, "/app/projetos", "proposta parada", "propostas paradas"));
+  }
   return out;
 }

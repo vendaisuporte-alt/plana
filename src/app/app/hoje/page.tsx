@@ -27,6 +27,7 @@ export default function Hoje() {
   const { org, ready } = useOrg();
   const [ps, setPs] = useState<any[] | null>(null); const [fl, setFl] = useState<Fluxo[]>([]);
   const [cs, setCs] = useState<any[]>([]); const [ct, setCt] = useState<any[] | null>(null); const [err, setErr] = useState("");
+  const [qs, setQs] = useState<any[]>([]); const [fw, setFw] = useState<any[]>([]);
   useEffect(() => { if (!org) return; (async () => {
     // Sem a migration 0016 a coluna delivery_date não existe e a consulta
     // com ela falha — cai para a consulta antiga (só a desejada) e a tela
@@ -45,6 +46,15 @@ export default function Hoje() {
     ]);
     const bad = [a, b, c, d].find(x => x.error); setErr(bad?.error?.message ?? "");
     setPs(a.data ?? []); setFl((b.data ?? []) as Fluxo[]); setCs(c.data ?? []); setCt(d.error ? null : (d.data ?? []));
+    // Follow-up de propostas paradas (src/lib/followup.ts): propostas
+    // enviadas + contatos de follow-up registrados. Best-effort: se a
+    // consulta falhar, o lembrete some — nunca se inventa pendência.
+    const [e, f] = await Promise.all([
+      db().from("quotes").select("id,project_id,status,total,version,created_at,projects(title,name)").eq("org_id", org).eq("status", "enviada"),
+      db().from("interactions").select("id,project_id,kind,body,created_at").eq("org_id", org).like("kind", "followup%"),
+    ]);
+    setQs((e.data ?? []).map((row: any) => ({ ...row, project: row.projects ?? null })));
+    setFw(f.error ? [] : (f.data ?? []));
   })(); }, [org]);
 
   // "Hoje" em data LOCAL (hojeLocal), nunca UTC: o hoje() de gestao usa
@@ -59,7 +69,8 @@ export default function Hoje() {
   // na seção "Prazos", sem card duplicado.
   const atencao = useMemo(() => montarAtencao({
     projetos: ps ?? [], contratos: ct, compras: cs, fluxo: fl, hoje: hojeD,
-  }), [ps, ct, cs, fl, hojeD]);
+    propostas: qs, contatosFollowup: fw,
+  }), [ps, ct, cs, fl, qs, fw, hojeD]);
 
   const proximos = useMemo(() => (ps ?? []).filter(p => (p.stage ?? "lead") !== "posvenda").slice(0, 5), [ps]);
   // Prazos: só o relevante entra no Hoje — em atraso primeiro, depois em
