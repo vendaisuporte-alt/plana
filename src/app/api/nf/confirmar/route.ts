@@ -121,14 +121,24 @@ export async function POST(req: NextRequest) {
 
     // --- Compra: uma purchase_orders por item, com a NF. ---
     if (valorTotal !== null) {
-      const r = await sb.from("purchase_orders").insert({
+      // Data do pedido (migration 0017): na NF, a melhor aproximação é
+      // a data de emissão — é o dia da compra. Se a migration ainda não
+      // foi aplicada, o insert com a coluna falha — tenta de novo sem
+      // ela, sem travar a NF (mesmo padrão do `origin`, acima).
+      const compra: any = {
         org_id, item: material?.name ?? descricao, supplier_id, qtd: quantidade, unidade: material?.unit ?? raw.unidade ?? "un",
         custo: valorTotal, status: "recebido", recebido_em: dataEmissao ? `${dataEmissao}T12:00:00.000Z` : new Date().toISOString(),
         forma: typeof b.forma === "string" && b.forma ? b.forma : null,
         venc_pagto: typeof b.vencimento === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.vencimento) ? b.vencimento : null,
         pago_em: b.pago === true ? new Date().toISOString() : null,
         nf: numero, categoria: "Materiais",
-      });
+        pedido_em: dataEmissao,
+      };
+      let r = await sb.from("purchase_orders").insert(compra);
+      if (r.error && /pedido_em/i.test(r.error.message)) {
+        const { pedido_em: _omit, ...semPedido } = compra;
+        r = await sb.from("purchase_orders").insert(semPedido);
+      }
       if (!r.error) resumo.compras_criadas++;
       else resumo.avisos.push(`Compra de "${descricao}" não foi criada: ${r.error.message}`);
     } else resumo.avisos.push(`"${descricao}" ficou sem valor — material conferido, mas sem preço nem compra.`);
