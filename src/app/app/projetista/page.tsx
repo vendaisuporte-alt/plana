@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { db, bearer } from "@/lib/browser";
@@ -12,6 +12,7 @@ import { brl } from "@/lib/pricing";
 import { round2 } from "@/lib/gestao";
 import { plan as cutPlan } from "@/lib/cutting";
 import { resumoPecas } from "@/lib/visualizacao";
+import { diagnosticarImportacaoLegada } from "@/lib/import/legado";
 import type { FerragemArquivo } from "@/lib/montagem3d";
 
 // Projetista leitor: lê o projeto feito em outra ferramenta e mostra
@@ -104,6 +105,11 @@ export default function Projetista() {
   // imports.data.hardware da última importação com peças — o 3D usa os
   // puxadores e a legenda mostra o resto.
   const [hardware, setHardware] = useState<FerragemArquivo[]>([]);
+  // Última importação com peças (para o diagnóstico de importação antiga:
+  // ver src/lib/import/legado.ts — sem a ferragem guardada ou sem as
+  // medidas de corte no raw, o Projetista mostra o aviso com o reparo).
+  const [importacaoAtual, setImportacaoAtual] = useState<any>(null);
+  const [reparando, setReparando] = useState(false);
   const [importing, setImporting] = useState(false);
   useEffect(() => { ambRef.current = amb; }, [amb]);
 
@@ -168,10 +174,11 @@ export default function Projetista() {
       db().from("measurements").select("validated,data").eq("project_id", pid).maybeSingle(),
       db().from("materials").select("name,thickness_mm").eq("org_id", org).eq("active", true),
       db().from("projects").select("value").eq("id", pid).single(),
-      db().from("imports").select("data").eq("project_id", pid).gt("rows", 0).order("created_at", { ascending: false }).limit(1),
+      db().from("imports").select("id,filename,kind,rows,created_at,data").eq("project_id", pid).gt("rows", 0).order("created_at", { ascending: false }).limit(1),
     ]);
     setParts((pr.data ?? []) as PartRow[]);
     setHardware((((hw.data?.[0]?.data as { hardware?: FerragemArquivo[] } | null)?.hardware ?? []) as FerragemArquivo[]));
+    setImportacaoAtual(hw.data?.[0] ?? null);
     setCosts((dg.data?.data as { costs?: Costs } | null)?.costs ?? null);
     setSheets(cp.data?.[0]?.sheets ?? null);
     setQuote(qt.data?.[0] ? { version: qt.data[0].version, status: qt.data[0].status, total: Number(qt.data[0].total ?? 0) } : null);
@@ -450,6 +457,35 @@ export default function Projetista() {
     materiais,
   }) : [];
 
+  // Importação antiga: larguras, puxadores e alertas já são recalculados
+  // na leitura a partir das peças guardadas — mas a importação feita
+  // antes da correção pode não ter guardado a ferragem nem as medidas de
+  // corte, e aí a leitura não tem como acertar sozinha. O diagnóstico
+  // (src/lib/import/legado.ts) avisa e oferece o reparo em um clique —
+  // ou o link para reimportar, quando o arquivo original não ficou
+  // guardado. Sem isso, o usuário veria um móvel sem puxadores e com
+  // medidas erradas sem saber por quê (teste de 6 dez 2026).
+  const diagnosticoLegado = useMemo(() => {
+    if (!pid || !panelReady || !parts.length) return null;
+    return diagnosticarImportacaoLegada(
+      importacaoAtual ? { id: importacaoAtual.id, kind: importacaoAtual.kind, filename: importacaoAtual.filename, rows: importacaoAtual.rows, data: importacaoAtual.data ?? null } : null,
+      parts.map(p => ({ id: p.id, name: p.name, module: p.module, length_mm: p.length_mm, width_mm: p.width_mm, thickness_mm: p.thickness_mm, qty: p.qty, raw: p.raw as unknown as Record<string, string> | null })),
+    );
+  }, [pid, panelReady, parts, importacaoAtual]);
+
+  async function repararImportacao() {
+    if (!org || !pid || reparando) return;
+    setReparando(true);
+    try {
+      const r = await fetch("/api/import/reparar", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${await bearer()}` }, body: JSON.stringify({ org_id: org, project_id: pid }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { toast(j.error ?? "Falha ao reparar a importação.", "err"); return; }
+      toast(`Importação reparada — ${j.rawAtualizados} peça(s) com medidas recuperadas e ${j.hardware?.length ?? 0} ferragem(ns) do arquivo.`, "ok");
+      loadPanel();
+    } catch (e) { toast("Falha ao reparar a importação: " + String(e), "err"); }
+    finally { setReparando(false); }
+  }
+
   return <div className="w">{pid ? <Link href="/app" className="back">← Voltar ao funil</Link> : <Link href="/app/projetos" className="back">← Projetos</Link>}
     <div className="ph"><div><h1>{PROJETISTA_LEITOR ? "Projetista — leitura do projeto" : "Projetista 3D"}</h1><p>{PROJETISTA_LEITOR ? "Leia o projeto feito em outra ferramenta: peças, medidas, custos, alertas e o desenho esquemático — sem editor de desenho." : pid ? title : "Projeto avulso — desenhe à vontade, sem cliente e sem projeto"}</p></div>
       {pid && <Link className="btn s" href={`/app/projetos/${pid}`}>Ver projeto →</Link>}</div>
@@ -528,6 +564,16 @@ export default function Projetista() {
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{sims.map(s => <a key={s.id} href={s.url} target="_blank" rel="noreferrer" title={new Date(s.created_at).toLocaleString("pt-BR")}><img src={s.url} alt={`Simulação de ${new Date(s.created_at).toLocaleDateString("pt-BR")}`} width={96} height={96} style={{ objectFit: "cover", borderRadius: 8 }} /></a>)}</div>
         </div>}
       </>)}
+    </div>}
+
+    {pid && panelReady && parts.length > 0 && diagnosticoLegado?.legada && <div className="card" style={{ marginTop: 18, borderLeft: "3px solid var(--warn, #d97706)" }}>
+      <div className="lbl">Importação de antes da correção</div>
+      <p className="m">Esta importação{diagnosticoLegado.arquivo ? ` (${diagnosticoLegado.arquivo})` : ""} foi feita antes de uma correção do Projetista — por isso os puxadores podem não aparecer e as medidas podem estar erradas. {diagnosticoLegado.motivos.join(" ")}</p>
+      {diagnosticoLegado.podeReparar ? (
+        <p style={{ margin: "8px 0 0" }}><button className="btn" disabled={reparando} onClick={repararImportacao}>{reparando ? "Reparando…" : "Reparar importação"}</button> <span className="m">Lê de novo o arquivo original guardado e recupera os puxadores e as medidas — sem reenviar nada e sem apagar o projeto.</span></p>
+      ) : (
+        <p style={{ margin: "8px 0 0" }}><Link className="lnk" href={`/app/projetos/${pid}`}>Reimportar o arquivo na aba Importar projeto →</Link> <span className="m">O arquivo original não ficou guardado — reimporte para ver os puxadores e as medidas certas.</span></p>
+      )}
     </div>}
 
     {pid && panelReady && parts.length > 0 && <div className="card" style={{ marginTop: 18 }}>

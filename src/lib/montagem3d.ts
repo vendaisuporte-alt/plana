@@ -568,7 +568,12 @@ export function montarModulo(mod: VisModulo, pecas: VisPart[], paredeMm: number 
       for (const dy of [-0.28, 0.28]) {
         if (dobradicasUsadas >= qtdDobradicas) break;
         dobradicasUsadas++;
-        addFerragem("dobradica", xPlaca, f.centroY + dy * f.alt, f.z * 1000, 4, 90, 34);
+        // f.z já está em MILÍMETROS (frenteZ + esp/2) e addFerragem
+        // recebe mm — antes ia `f.z * 1000`, ou seja, a dobradiça
+        // ficava a ~300 m do móvel, além do far plane da câmera (200),
+        // e nenhuma dobradiça aparecia mesmo com o arquivo trazendo 12.
+        // As corrediças ao lado já passavam o valor em mm, sem o ×1000.
+        addFerragem("dobradica", xPlaca, f.centroY + dy * f.alt, f.z, 4, 90, 34);
       }
     }
     if (f.papel === "frente_gaveta") {
@@ -724,7 +729,35 @@ export function enquadrarCamera(larguraTotalM: number, alturaMaxM: number, profu
 // continua encontrando estes nomes aqui.
 export type { VisAmbiente, VisModulo, VisPart };
 
+// ---- Faixa da parede no piso do 3D ----
+// A faixa marca a largura da parede informada, sobre o piso, atrás dos
+// módulos — mas NUNCA passa do vão ocupado pelos módulos. CAUSA RAIZ do
+// artefato do teste de 6 dez 2026: a faixa tinha sempre a largura da
+// parede (2,40 m) a partir do primeiro módulo, enquanto os módulos do
+// piso somam 2,36 m — os 4 cm que sobravam apareciam como uma barrinha
+// cinza-escura saindo da lateral direita da Torre, perto do chão (e, ao
+// girar a câmera 180°, como uma barra longa sobre o piso). A largura da
+// parede continua visível na elevação 2D e nos alertas; no 3D a faixa
+// fica contida no vão dos módulos.
+export function faixaParede3D(paredeMm: number | null, minXM: number, maxXM: number): { xCentroM: number; larguraM: number } | null {
+  if (!(paredeMm != null && paredeMm > 0)) return null;
+  if (!(maxXM > minXM)) return null;
+  const larguraM = Math.min(paredeMm / 1000, maxXM - minXM);
+  return { xCentroM: minXM + larguraM / 2, larguraM };
+}
+
 // ---- Etiquetas do 3D (sem sobreposição) ----
+// As etiquetas são ANOTAÇÕES, não geometria do móvel: precisam estar
+// sempre visíveis, mesmo quando um módulo mais alto passa na frente
+// delas. CAUSA RAIZ do teste de 6 dez 2026: o sprite usava depthTest
+// (o padrão do three.js) — a Torre, mais alta e mais perto da câmera
+// inicial, ocultava o final da etiqueta do Gaveteiro ("0,40 m × 0,72"
+// com o "m" escondido atrás dela). Com depthTest desligado e renderOrder
+// alto, a etiqueta desenha por cima de qualquer módulo. O empilhamento
+// em y (posicionarRotulos) continua valendo para etiquetas que se
+// cruzariam entre si.
+export const ROTULO_DEPTH_TEST = false;
+export const ROTULO_RENDER_ORDER = 999;
 // A etiqueta do módulo é um sprite com o nome e as medidas. A métrica
 // aqui é a mesma do sprite do componente (título 44 px, subtítulo
 // 34 px, padding lateral 48 px, altura 122 px, escala 0,0022 m/px).

@@ -11,6 +11,18 @@ export const normName = (s: string) =>
     .replace(/\b(mdf|chapa|melamina|bp|mdp|compensado)\b/g, " ")
     .replace(/[^a-z0-9]+/g, " ").trim();
 
+// Rótulo COMPLETO do material do cadastro, como aparece no select da
+// conciliação e logo abaixo dele: nome + espessura ("MDF BP BRANCO TX
+// 15MM 2750X1850 · 15mm"). O select corta o texto em janela estreita
+// (o sufixo "· 15mm" ficava escondido atrás da seta no teste de 6 dez
+// 2026) — por isso o mesmo rótulo é mostrado por extenso, com quebra de
+// linha, abaixo do campo: o nome completo fica visível mesmo que o
+// select corte.
+export function rotuloMaterial(m: { name: string; thickness_mm?: number | null }): string {
+  const nome = (m.name ?? "").trim();
+  return m.thickness_mm ? `${nome} · ${m.thickness_mm}mm` : nome;
+}
+
 const tokens = (s: string) => new Set(normName(s).split(" ").filter(Boolean));
 function jaccard(a: Set<string>, b: Set<string>) {
   if (!a.size || !b.size) return 0;
