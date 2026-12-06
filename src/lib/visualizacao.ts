@@ -1,0 +1,195 @@
+// Visualização do projeto importado (Projetista leitor) — regras PURAS,
+// sem acesso a banco.
+//
+// O arquivo exportado de outra ferramenta (Promob XML, OpenCutList CSV)
+// traz peças com dimensões, material e módulo — NÃO traz o modelo 3D nem
+// a profundidade real do móvel. Por isso a visualização é esquemática e
+// diz de onde sai cada medida, sem inventar nada:
+//
+// - Elevação 2D: cada módulo é um retângulo com a largura estimada pela
+//   moda das dimensões das peças (a mesma regra dos alertas inteligentes,
+//   `larguraModulo` em src/lib/alertas.ts) e a altura da maior peça do
+//   módulo. Os módulos ficam lado a lado na parede do ambiente.
+// - Blocos 3D: o mesmo módulo desenhado como caixa isométrica. A
+//   profundidade é só visual (o arquivo não informa a profundidade) e a
+//   tela deixa isso claro — nunca é apresentada como medida real.
+// - Peças sem medida não entram no desenho; o módulo aparece com o aviso
+//   de que falta medida, em vez de um retângulo inventado.
+
+import { larguraModulo } from "./alertas";
+
+export type VisPart = {
+  name: string;
+  module?: string | null;
+  material?: string | null;
+  thickness_mm?: number | null;
+  length_mm?: number | null;
+  width_mm?: number | null;
+  qty?: number | null;
+  ambiente?: string | null;
+};
+
+export type VisModulo = {
+  nome: string;
+  ambiente: string;
+  /** Largura estimada (mm) — moda das dimensões das peças, sem laterais. */
+  larguraMm: number;
+  /** Altura (mm) — maior dimensão da maior peça do módulo. */
+  alturaMm: number;
+  pecas: number;
+  materiais: string[];
+  semMedida: boolean;
+};
+
+export type VisAmbiente = {
+  ambiente: string;
+  modulos: VisModulo[];
+  /** Largura total dos módulos (mm) — soma das larguras estimadas. */
+  totalMm: number;
+};
+
+const rotuloModulo = (m: string | null | undefined) => m?.trim() ? m.trim() : "Sem módulo";
+const rotuloAmb = (a: string | null | undefined) => a?.trim() ? a.trim() : "Cozinha";
+const temMedida = (p: VisPart) => (p.length_mm ?? 0) > 0 && (p.width_mm ?? 0) > 0 && (p.qty ?? 0) > 0;
+const maior = (p: VisPart) => Math.max(p.length_mm ?? 0, p.width_mm ?? 0);
+
+/** Agrupa as peças importadas por ambiente e módulo, com as medidas do desenho. */
+export function agruparVisualizacao(parts: VisPart[]): VisAmbiente[] {
+  const porAmb = new Map<string, Map<string, VisPart[]>>();
+  for (const p of parts ?? []) {
+    const a = rotuloAmb(p.ambiente);
+    const mods = porAmb.get(a) ?? new Map<string, VisPart[]>();
+    const m = rotuloModulo(p.module);
+    const l = mods.get(m) ?? [];
+    l.push(p); mods.set(m, l); porAmb.set(a, mods);
+  }
+  const out: VisAmbiente[] = [];
+  for (const [amb, mods] of porAmb) {
+    const modulos: VisModulo[] = [];
+    for (const [nome, lista] of mods) {
+      const comMedida = lista.filter(temMedida);
+      modulos.push({
+        nome,
+        ambiente: amb,
+        larguraMm: larguraModulo(comMedida),
+        alturaMm: comMedida.length ? Math.max(...comMedida.map(maior)) : 0,
+        pecas: lista.reduce((s, p) => s + (p.qty ?? 0), 0),
+        materiais: [...new Set(lista.map(p => p.material).filter((m): m is string => !!m))],
+        semMedida: comMedida.length !== lista.length,
+      });
+    }
+    modulos.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    out.push({ ambiente: amb, modulos, totalMm: modulos.reduce((s, m) => s + m.larguraMm, 0) });
+  }
+  out.sort((a, b) => a.ambiente.localeCompare(b.ambiente, "pt-BR"));
+  return out;
+}
+
+// ---- Layout da elevação 2D (SVG) ----
+
+export type RetanguloModulo = {
+  nome: string;
+  x: number; y: number; w: number; h: number;
+  larguraMm: number; alturaMm: number;
+  pecas: number; materiais: string[];
+  semMedida: boolean; excedeParede: boolean;
+};
+
+export type LayoutElevacao = {
+  /** Largura do SVG em px. */
+  width: number;
+  /** Altura do SVG em px (sem a linha da parede). */
+  height: number;
+  /** Escala usada: px por mm. */
+  escala: number;
+  modulos: RetanguloModulo[];
+  /** Largura da parede (mm), quando informada — para desenhar a linha. */
+  paredeMm: number | null;
+  /** Largura da parede em px (na mesma escala), quando informada. */
+  paredePx: number | null;
+  totalMm: number;
+};
+
+const SVG_W = 760;
+const GAP_PX = 10;
+const PAREDE_H_PX = 26;
+
+/** Posiciona os módulos lado a lado na elevação, na mesma escala. */
+export function layoutElevacao(amb: VisAmbiente, paredeMm?: number | null): LayoutElevacao {
+  const desenhaveis = amb.modulos.filter(m => m.larguraMm > 0 && m.alturaMm > 0);
+  const totalMm = desenhaveis.reduce((s, m) => s + m.larguraMm, 0);
+  const alturaMaxMm = desenhaveis.length ? Math.max(...desenhaveis.map(m => m.alturaMm)) : 0;
+  const larguraAlvo = Math.max(totalMm, paredeMm ?? 0, 1);
+  const escala = (SVG_W - GAP_PX * Math.max(0, desenhaveis.length - 1)) / larguraAlvo;
+  const height = Math.max(40, Math.round(alturaMaxMm * escala));
+  let x = 0;
+  const modulos: RetanguloModulo[] = desenhaveis.map(m => {
+    const w = Math.max(2, Math.round(m.larguraMm * escala));
+    const h = Math.max(2, Math.round(m.alturaMm * escala));
+    const r: RetanguloModulo = {
+      nome: m.nome, x, y: height - h, w, h,
+      larguraMm: m.larguraMm, alturaMm: m.alturaMm,
+      pecas: m.pecas, materiais: m.materiais,
+      semMedida: m.semMedida,
+      excedeParede: paredeMm != null && paredeMm > 0 && m.larguraMm > paredeMm,
+    };
+    x += w + GAP_PX;
+    return r;
+  });
+  return {
+    width: SVG_W, height, escala, modulos,
+    paredeMm: paredeMm ?? null,
+    paredePx: paredeMm != null && paredeMm > 0 ? Math.round(paredeMm * escala) : null,
+    totalMm,
+  };
+}
+
+// ---- Layout dos blocos 3D (SVG isométrico) ----
+
+export type CaixaModulo = {
+  nome: string;
+  /** Vértices da face frontal (x, y) em px. */
+  frente: [number, number][];
+  /** Vértices da face superior. */
+  topo: [number, number][];
+  /** Vértices da face lateral. */
+  lado: [number, number][];
+  larguraMm: number; alturaMm: number;
+  pecas: number; semMedida: boolean;
+};
+
+export type LayoutBlocos = {
+  width: number;
+  height: number;
+  caixas: CaixaModulo[];
+  /** A profundidade desenhada é ilustrativa (px) — o arquivo não informa. */
+  profundidadePx: number;
+};
+
+// Deslocamento isométrico fixo, em px: a profundidade é só visual.
+const ISO_DX = 22;
+const ISO_DY = 13;
+
+/** Desenha cada módulo como uma caixa isométrica, na mesma escala da elevação. */
+export function layoutBlocos(amb: VisAmbiente): LayoutBlocos {
+  const elev = layoutElevacao(amb);
+  const caixas: CaixaModulo[] = elev.modulos.map(m => {
+    const x0 = m.x, y0 = m.y, x1 = m.x + m.w, y1 = m.y + m.h;
+    return {
+      nome: m.nome,
+      frente: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+      topo: [[x0, y0], [x0 + ISO_DX, y0 - ISO_DY], [x1 + ISO_DX, y0 - ISO_DY], [x1, y0]],
+      lado: [[x1, y0], [x1 + ISO_DX, y0 - ISO_DY], [x1 + ISO_DX, y1 - ISO_DY], [x1, y1]],
+      larguraMm: m.larguraMm, alturaMm: m.alturaMm,
+      pecas: m.pecas, semMedida: m.semMedida,
+    };
+  });
+  return {
+    width: elev.width + ISO_DX,
+    height: elev.height + ISO_DY + PAREDE_H_PX,
+    caixas,
+    profundidadePx: ISO_DX,
+  };
+}
+
+export const fmtM = (mm: number) => `${(mm / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;

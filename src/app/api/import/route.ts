@@ -62,7 +62,13 @@ export async function POST(req: NextRequest) {
     if (!id) continue;
     await sb.from("material_mappings").upsert({ org_id, imported_name: normName(name), material_id: id, origin: "manual" }, { onConflict: "org_id,imported_name" });
   }
-  const imp = await sb.from("imports").insert({ org_id, project_id, source: f.get("source") || det.source, filename: file.name, unit: f.get("unit") || "mm", rows: parts.length, warnings, kind: det.kind }).select("id").single();
+  // O arquivo original fica guardado no bucket e o caminho vai para
+  // imports.data.path, para a aba Arquivos do projeto conseguir abrir o
+  // original depois. Só na confirmação — a prévia (dry) não guarda nada.
+  const importPath = `${org_id}/imports/${project_id}/${Date.now()}-${file.name.replace(/[^\w.]/g, "_")}`;
+  const upFile = await sb.storage.from("project-files").upload(importPath, file);
+  if (upFile.error) return NextResponse.json({ error: upFile.error.message }, { status: 500 });
+  const imp = await sb.from("imports").insert({ org_id, project_id, source: f.get("source") || det.source, filename: file.name, unit: f.get("unit") || "mm", rows: parts.length, warnings, kind: det.kind, data: { path: importPath } }).select("id").single();
   if (imp.error) return NextResponse.json({ error: imp.error.message }, { status: 403 });
   const rows = parts.map(p => ({ org_id, project_id, import_id: imp.data.id, ...p, material_id: resolved[p.material ?? ""] || null }));
   for (let i = 0; i < rows.length; i += 500) { const e = (await sb.from("parts").insert(rows.slice(i, i + 500))).error; if (e) return NextResponse.json({ error: e.message }, { status: 500 }); }
@@ -79,7 +85,7 @@ export async function POST(req: NextRequest) {
   const edgePrice = fita ? (infos.find(m => m.id === fita.id)?.prices.find(p => p.unit === "m")?.price ?? null) : null;
   const costParts = parts.map(p => ({ ...p, material_id: resolved[p.material ?? ""] || null }));
   const cost = computeCost(costParts as any, infos, { edgePricePerM: edgePrice });
-  await sb.from("imports").update({ data: { cost, mappings: resolved } }).eq("id", imp.data.id);
+  await sb.from("imports").update({ data: { path: importPath, cost, mappings: resolved } }).eq("id", imp.data.id);
   await sb.from("timeline_events").insert({ org_id, project_id, kind: "pecas_importadas", title: `Projeto importado: ${parts.length} peças, ${cp.total} chapas, custo ${cost.totalCost.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 })}`, data: { import_id: imp.data.id } });
   return NextResponse.json({ import_id: imp.data.id, kind: det.kind, ...summary, cost });
 }

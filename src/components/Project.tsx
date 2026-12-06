@@ -10,6 +10,7 @@ import { statusProposta } from "@/lib/proposta";
 import { calcularOpcao, resumoEscolha, descontoValido, DESCONTO_SEM_MONTAGEM_PADRAO, type OpcaoOrcamento } from "@/lib/opcoes";
 import { useToast, DecimalInput } from "./ui";
 import ImportWizard from "./ImportWizard";
+import ArquivosProjeto from "./ArquivosProjeto";
 
 // Fase UX: a página do projeto deixa de ser uma rolagem única e passa a ser
 // stepper + cartão de próximo passo + abas guiadas pela etapa. Nenhuma
@@ -18,7 +19,7 @@ import ImportWizard from "./ImportWizard";
 const TABS: [string, string][] = [
   ["visao", "Visão geral"], ["orcamento", "Orçamento"], ["visita", "Visita técnica"],
   ["contrato", "Contrato e pagamentos"], ["producao", "Produção"], ["financeiro", "Financeiro"],
-  ["importar", "Importar projeto"],
+  ["importar", "Importar projeto"], ["arquivos", "Arquivos"],
 ];
 const TAB_POR_ETAPA: Record<string, string> = {
   lead: "visao", visita: "visita", orcamento: "orcamento", aprovado: "contrato",
@@ -146,7 +147,7 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
     </div>}
 
     {tab === "orcamento" && <div className="card">
-      <p><a href={`/app/projetista?project=${p.id}`}>Calculadora de custos e importação do projeto</a></p>
+      <p><a href={`/app/projetista?project=${p.id}`}>Projetista — leitura do projeto, custos e importação</a></p>
       <h3>Orçamento por metro linear</h3>
       <div className="g" style={{ gridTemplateColumns: "1fr auto auto" }}>
         <label className="m">Nome da opção A<input value={nomeA} onChange={e => setNomeA(e.target.value)} placeholder="Opção A" /></label>
@@ -179,6 +180,8 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
     </div>}
 
     {tab === "importar" && <div className="card"><ImportWizard org={org} projectId={p.id} /></div>}
+
+    {tab === "arquivos" && <div className="card"><ArquivosProjeto org={org} projectId={p.id} onIrParaTab={setTab} /></div>}
 
     {tab === "visita" && <div className="card"><Visita org={org} p={p} ev={ev} /></div>}
 

@@ -91,10 +91,9 @@ const rotuloModulo = (m: string | null | undefined) => m?.trim() ? m.trim() : "S
 const rotuloAmb = (a: string | null | undefined) => a?.trim() ? a.trim() : "Cozinha";
 
 // Largura estimada do módulo (mm): a moda das dimensões das peças do
-// módulo, sem as laterais. A largura aparece em quase todas as peças
-// (fundo, prateleira, porta, base); a lateral mede altura × profundidade
-// e distorceria a conta. Empate prefere o menor valor (menos falso alarme).
-function larguraModulo(lista: AlertaPart[]): number {
+// módulo, sem as laterais. Exportada para a visualização do Projetista
+// (elevação 2D / blocos 3D) usar a mesma estimativa dos alertas.
+export function larguraModulo(lista: AlertaPart[]): number {
   const dims: number[] = [];
   for (const p of lista) {
     if (isLateral(p.name)) continue;

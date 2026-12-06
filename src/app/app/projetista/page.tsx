@@ -6,15 +6,16 @@ import { db, bearer } from "@/lib/browser";
 import { useOrg } from "@/lib/useOrg";
 import { useToast, DecimalInput } from "@/components/ui";
 import { AlertasLista } from "@/components/Alertas";
+import VisualizacaoProjeto from "@/components/VisualizacaoProjeto";
 import { conferirAlertas } from "@/lib/alertas";
 import { brl } from "@/lib/pricing";
 import { round2 } from "@/lib/gestao";
 import { plan as cutPlan } from "@/lib/cutting";
 
-// Projetista como cérebro do projeto: o 3D (public/projetista.html, em iframe)
-// continua desenhando e calculando, e esta página é a camada da plataforma:
-// mostra a lista de peças com ambiente e custo, os totais do projeto e os
-// custos da empresa (catálogo de acabamentos + parâmetros), que alimentam o 3D.
+// Projetista leitor: lê o projeto feito em outra ferramenta e mostra
+// peças, medidas, custos, alertas e o desenho esquemático. O editor 3D
+// (public/projetista.html, em iframe) fica desativado atrás da flag
+// PROJETISTA_LEITOR — o código continua no arquivo, sem montar.
 
 type Acab = { nome: string; m2: number; tipo: "mel" | "wood" | "laca" };
 type Settings = { acab: Acab[]; t: number; fita: number; mo: number; mod: number; mg: number; rt: number; im: number; vd: number };
@@ -41,12 +42,14 @@ const AMBIENTES = ["Cozinha", "Quarto", "Banheiro", "Sala", "Escritório", "Áre
 const AMBIENTE_EN: Record<string, string> = { Cozinha: "kitchen", Quarto: "bedroom", Banheiro: "bathroom", Sala: "living room", "Escritório": "home office", "Área gourmet": "gourmet area", Lavanderia: "laundry room", Closet: "walk-in closet" };
 type Sim = { id: string; output_path: string | null; created_at: string; url: string };
 
-// Projetista 3D em pausa (dez/2026): o desenho 3D, a foto do ambiente e a
-// simulação por IA saíram da tela — o nicho já usa Promob/SketchUp e a
-// prioridade é consolidar a gestão. Ficam: importar o projeto feito em outra
-// ferramenta e a calculadora de custos. O código do 3D não foi apagado
-// (public/projetista.html e o iframe voltam ligando esta flag).
-const PROJETISTA_PAUSADO = true;
+// Projetista leitor (dez/2026): o Projetista voltou ao menu como leitor
+// do projeto feito em outra ferramenta — ele lê o arquivo exportado
+// (Promob XML, OpenCutList CSV) e mostra peças, medidas, custos, alertas
+// e o desenho esquemático. NÃO é um editor: não cria projeto e não
+// desenha. O 3D, a foto do ambiente e a simulação por IA do editor antigo
+// ficam desativados (código intacto, atrás desta flag) — a visualização
+// do que veio no arquivo é a elevação 2D / blocos 3D do leitor.
+const PROJETISTA_LEITOR = true;
 
 // R$/m² do material da peça ("Branco TX 15 mm", "Fundo 6 mm", ...).
 function priceM2(material: string | null, s: Settings): number {
@@ -195,7 +198,10 @@ export default function Projetista() {
     const path = `${org}/imports/${pid}/${Date.now()}-${file.name.replace(/[^\w.]/g, "_")}`;
     const up = await db().storage.from("project-files").upload(path, file);
     if (up.error) { setImporting(false); toast(up.error.message, "err"); return; }
-    const r = await db().from("imports").insert({ org_id: org, project_id: pid, source: file.name, filename: file.name, unit: null, rows: 0, warnings: [] }).select("id,source,filename,rows,created_at").single();
+    // O arquivo fica guardado no bucket e o caminho vai para imports.data,
+    // para a aba Arquivos do projeto conseguir abrir o original. Antes,
+    // só o registro era gravado e o arquivo se perdia.
+    const r = await db().from("imports").insert({ org_id: org, project_id: pid, source: file.name, filename: file.name, unit: null, rows: 0, warnings: [], data: { path } }).select("id,source,filename,rows,created_at").single();
     setImporting(false);
     if (r.error) { toast(r.error.message, "err"); return; }
     setImports([r.data, ...imports]);
@@ -297,7 +303,7 @@ export default function Projetista() {
     if (r.error) { toast(`Não foi possível salvar os custos da empresa: ${r.error.message}. Rode a migration supabase/0009_projetista.sql no Supabase e tente de novo.`, "err"); return; }
     setSettingsSaved(true);
     fr.current?.contentWindow?.postMessage({ t: "settings", settings }, location.origin);
-    toast("Custos da empresa salvos. Valem para os próximos projetos e para o 3D aberto ao salvar.", "ok");
+    toast("Custos da empresa salvos. Valem para os próximos projetos.", "ok");
   }
 
   // ---- Foto do ambiente ----
@@ -437,46 +443,29 @@ export default function Projetista() {
   }) : [];
 
   return <div className="w">{pid ? <Link href="/app" className="back">← Voltar ao funil</Link> : <Link href="/app/projetos" className="back">← Projetos</Link>}
-    <div className="ph"><div><h1>{PROJETISTA_PAUSADO ? "Custos do projeto" : "Projetista 3D"}</h1><p>{PROJETISTA_PAUSADO ? "Importe o projeto feito em outra ferramenta e calcule os custos — o desenho 3D está em pausa." : pid ? title : "Projeto avulso — desenhe à vontade, sem cliente e sem projeto"}</p></div>
+    <div className="ph"><div><h1>{PROJETISTA_LEITOR ? "Projetista — leitura do projeto" : "Projetista 3D"}</h1><p>{PROJETISTA_LEITOR ? "Leia o projeto feito em outra ferramenta: peças, medidas, custos, alertas e o desenho esquemático — sem editor de desenho." : pid ? title : "Projeto avulso — desenhe à vontade, sem cliente e sem projeto"}</p></div>
       {pid && <Link className="btn s" href={`/app/projetos/${pid}`}>Ver projeto →</Link>}</div>
-    {PROJETISTA_PAUSADO && <div className="card" style={{ borderLeft: "3px solid var(--acc)" }}>
-      <div className="lbl">Projetista 3D em pausa</div>
-      <p className="m">O desenho 3D está desativado por enquanto — quem projeta no nicho já usa Promob, SketchUp e outras ferramentas. Aqui ficam a importação do projeto e a calculadora de custos, que é o que alimenta o orçamento.</p>
+    {PROJETISTA_LEITOR && <div className="card" style={{ borderLeft: "3px solid var(--acc)" }}>
+      <div className="lbl">Leitor de projeto</div>
+      <p className="m">O Projetista lê o arquivo exportado do Promob, SketchUp ou outra ferramenta e mostra o que veio nele — peças, medidas, custos, alertas e o desenho esquemático. Ele não cria projeto e não é um editor de desenho: o projeto em si (cliente, orçamento, produção) continua sendo criado no Plana normalmente. Arquivos nativos .promob/.skp são fechados e entram só como anexo, com a orientação de exportar o XML ou o CSV.</p>
     </div>}
-    {PROJETISTA_PAUSADO && pid && <div className="card">
+    {PROJETISTA_LEITOR && pid && <div className="card">
       <div className="lbl">Importar projeto</div>
-      <p className="m">Suba o arquivo do projeto feito em Promob, SketchUp ou outra ferramenta (o arquivo fica guardado e ligado a este projeto). Para o sistema ler as peças e calcular o custo, abra a aba <b>Importar projeto</b> dentro do projeto.</p>
+      <p className="m">Suba o arquivo do projeto feito em Promob, SketchUp ou outra ferramenta (o arquivo fica guardado e ligado a este projeto). Para o sistema ler as peças e calcular o custo, abra a aba <b>Importar projeto</b> dentro do projeto. Todos os arquivos do projeto ficam na aba <b>Arquivos</b>.</p>
       <label className="btn s" style={{ cursor: "pointer" }}>{importing ? "Enviando…" : "Enviar arquivo do projeto"}<input type="file" style={{ display: "none" }} disabled={importing} onChange={e => { const f = e.target.files?.[0]; if (f) uploadImport(f); e.target.value = ""; }} /></label>
       {imports.length > 0 && <div style={{ marginTop: 12 }}>{imports.map((x: any) => <p key={x.id} className="m" style={{ margin: "4px 0" }}><b>{x.filename}</b> · {new Date(x.created_at).toLocaleDateString("pt-BR")}</p>)}</div>}
+      {pid && <p style={{ marginTop: 8 }}><Link className="lnk" href={`/app/projetos/${pid}`}>Ver todos os arquivos do projeto →</Link></p>}
     </div>}
-    {PROJETISTA_PAUSADO && !pid && <div className="card">
+    {PROJETISTA_LEITOR && !pid && <div className="card">
       <div className="lbl">Escolha o projeto</div>
-      <p className="m">A calculadora e a importação são por projeto — escolha um para continuar.</p>
+      <p className="m">A leitura, a calculadora e a importação são por projeto — escolha um para continuar.</p>
       <label>Projeto<select value={linkPid} onChange={e => { setLinkPid(e.target.value); if (e.target.value) router.push(`/app/projetista?project=${e.target.value}`); }}><option value="">Selecione o projeto…</option>{allProjects.map(p => <option key={p.id} value={p.id}>{p.name ?? p.title}</option>)}</select></label>
     </div>}
-    {!pid && !PROJETISTA_PAUSADO && <div className="card" style={{ borderLeft: "3px solid var(--acc)" }}>
-      <div className="lbl">Projetista avulso</div>
-      <p className="m">Você está desenhando sem projeto. Clique em <b>Salvar</b> no 3D para guardar o desenho neste aparelho e depois vincule a um projeto — ou crie um projeto novo a partir dele (com cliente ou sem cliente, ex.: peças de pronta entrega). Peças, custos, foto do ambiente e proposta só entram depois de vincular.</p>
-      <div className="f">
-        <label>Vincular a um projeto existente
-          <select value={linkPid} onChange={e => setLinkPid(e.target.value)}><option value="">Selecione o projeto…</option>{allProjects.map(p => <option key={p.id} value={p.id}>{p.name ?? p.title}</option>)}</select>
-        </label>
-        <label>Ou criar projeto novo (título)
-          <input value={linkTitle} placeholder="Ex.: Cozinha — pronta entrega" onChange={e => setLinkTitle(e.target.value)} />
-        </label>
-        <label>Cliente do projeto novo (opcional)
-          <select value={linkCid} onChange={e => setLinkCid(e.target.value)}><option value="">Sem cliente (independente)</option>{allClients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-        </label>
-      </div>
-      <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-        <button className="btn" disabled={!linkPid || busyLink} onClick={() => linkToProject(linkPid)}>{busyLink ? "Vinculando…" : "Vincular desenho a este projeto"}</button>
-        <button className="btn s" disabled={!linkTitle.trim() || busyLink} onClick={createProjectFromDesign}>{busyLink ? "Criando…" : "Criar projeto a partir deste desenho"}</button>
-        <Link className="btn s" href="/app/projetos/novo">Novo projeto no funil</Link>
-      </div>
-    </div>}
-    <iframe ref={fr} src="/projetista.html" title="Projetista 3D" style={{ width: "100%", height: h, border: 0, display: PROJETISTA_PAUSADO ? "none" : "block", background: "transparent" }} />
+    {/* Editor 3D desativado no modo leitor: o iframe só monta fora do
+        modo leitor (código do editor intacto, atrás da flag). */}
+    {!PROJETISTA_LEITOR && <iframe ref={fr} src="/projetista.html" title="Projetista 3D" style={{ width: "100%", height: h, border: 0, display: "block", background: "transparent" }} />}
 
-    {pid && !PROJETISTA_PAUSADO && <div className="card" style={{ marginTop: 18 }}>
+    {pid && !PROJETISTA_LEITOR && <div className="card" style={{ marginTop: 18 }}>
       <div className="lbl">Foto do ambiente</div>
       <p className="m">Envie a foto do cômodo do cliente e simule a peça nela com IA, antes de fechar o orçamento — o cliente vê o móvel no ambiente dele. A foto fica salva no projeto; a simulação é uma ilustração comercial, não é projeto executivo.</p>
       {!amb ? (
@@ -533,10 +522,15 @@ export default function Projetista() {
       </>)}
     </div>}
 
+    {pid && panelReady && parts.length > 0 && <div className="card" style={{ marginTop: 18 }}>
+      <div className="lbl">Visualização do projeto importado</div>
+      <VisualizacaoProjeto parts={parts.map(p => ({ name: p.name, module: p.module, material: p.material, thickness_mm: p.thickness_mm, length_mm: p.length_mm, width_mm: p.width_mm, qty: p.qty, ambiente: p.raw?.ambiente ?? "Cozinha" }))} paredes={paredes} />
+    </div>}
+
     {pid && <div className="card" style={{ marginTop: 18 }}>
       <div className="lbl">Peças e custos do projeto</div>
       {!panelReady ? <p className="m">Carregando peças…</p> : parts.length === 0 ? (
-        <p className="m">Nenhuma peça enviada ainda. Monte os módulos no 3D acima e clique em “Enviar peças e corte ao projeto” — a lista de peças, com ambiente e custo, aparece aqui e alimenta o plano de corte e as compras.</p>
+        <p className="m">Nenhuma peça importada ainda. Importe o projeto na aba <b>Importar projeto</b> dentro do projeto — a lista de peças, com ambiente e custo, aparece aqui e alimenta o plano de corte e as compras.</p>
       ) : (<>
         <div style={{ marginBottom: 16 }}>
           <div className="lbl">Alertas inteligentes</div>
@@ -580,14 +574,14 @@ export default function Projetista() {
           ["Margem líquida", Number.isFinite(tot.preco) ? brl(tot.preco * settings.mg / 100) : "—"],
           ["Preço final", Number.isFinite(tot.preco) ? brl(tot.preco) : "—"],
         ].map(([a, b]) => <div key={a}><span>{a}</span><span>{b}</span></div>)}</div>
-        {!costs && <p className="m" style={{ marginTop: 10 }}>Ferragens e totais finais são calculados pelo 3D: envie as peças pelo botão do 3D para gravar o instantâneo completo. Chapas, fita e mão de obra acima já são calculadas aqui, na plataforma.</p>}
+        {!costs && <p className="m" style={{ marginTop: 10 }}>Chapas, fita e mão de obra acima já são calculadas aqui, na plataforma. O custo completo com os preços reais está no resultado da importação (aba Importar projeto).</p>}
         {quote && <p style={{ marginTop: 12 }}>Última proposta: <b>v{quote.version} · {quote.status} · {brl(quote.total)}</b> — <Link className="lnk" href={`/app/projetos/${pid}`}>abrir o projeto</Link></p>}
       </>)}
     </div>}
 
     <div className="card">
       <div className="lbl">Custos e acabamentos da empresa</div>
-      <p className="m">Estes valores alimentam a calculadora do 3D e o painel acima. Antes eles eram fixos e iguais para todo mundo; agora são os custos reais da sua marcenaria. Valem para os próximos projetos e para o 3D aberto, ao salvar.</p>
+      <p className="m">Estes valores alimentam a calculadora de custos e o painel acima. Antes eles eram fixos e iguais para todo mundo; agora são os custos reais da sua marcenaria. Valem para os próximos projetos.</p>
       {!settingsSaved && <p className="warn" style={{ borderLeft: "3px solid var(--bad)", padding: "2px 10px", color: "var(--bad)" }}>Usando os valores de exemplo — a tabela de custos ainda não existe no banco. Rode a migration supabase/0009_projetista.sql no Supabase para salvar os custos da empresa.</p>}
       <div className="sc"><table>
         <thead><tr><th>Acabamento</th><th>R$/m²</th><th>Tipo</th><th></th></tr></thead>
@@ -616,7 +610,7 @@ export default function Projetista() {
         <button className="btn" onClick={saveSettings} disabled={savingSettings}>{savingSettings ? "Salvando…" : "Salvar custos da empresa"}</button>
         <button className="btn s" onClick={() => setSettings(DEFAULT_SETTINGS)}>Restaurar padrões</button>
       </div>
-      <p className="m" style={{ marginTop: 12 }}>Os preços de ferragens (dobradiças, corrediças, puxadores) seguem os kits padrão/premium do 3D por enquanto — a edição por item fica para a próxima etapa.</p>
+      <p className="m" style={{ marginTop: 12 }}>Os preços de ferragens (dobradiças, corrediças, puxadores) seguem os kits padrão/premium por enquanto — a edição por item fica para a próxima etapa.</p>
     </div>
   </div>;
 }
