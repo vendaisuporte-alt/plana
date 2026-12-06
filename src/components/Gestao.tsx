@@ -5,6 +5,7 @@ import { brl } from "@/lib/pricing";
 import { contractText, renderContractTemplate } from "@/lib/contract";
 import { FORMAS, n2 } from "@/lib/gestao";
 import { filtrarListaCompras, resumoEscolha } from "@/lib/opcoes";
+import { hojeLocal } from "@/lib/prazos";
 import { useToast } from "./ui";
 type Ev = (k: string, t: string) => any;
 const hoje = () => new Date().toISOString().slice(0, 10);
@@ -111,6 +112,18 @@ export function Compras({ org, p, ev }: { org: string; p: any; ev: Ev }) {
     db().from("quotes").select("data").eq("project_id", p.id).eq("status", "aprovada").order("version", { ascending: false }).limit(1).then(r => { const d = r.data?.[0]?.data; setEscolha(d?.escolha ? { ...d.escolha, opcoes: d.opcoes ?? [] } : null); });
   }, [p.id]);
   const patch = async (id: string, o: any) => { await db().from("purchase_orders").update(o).eq("id", id); load(); };
+  // Troca de status da compra: ao marcar "Pedido feito", registra a
+  // data do pedido (se ainda não houver) — é ela que alimenta o prazo
+  // médio real do fornecedor. Fallback da migration 0017, como nas
+  // outras telas (o insert sem a coluna funciona sem a migration).
+  const mudarStatusCompra = async (x: any, s: string) => {
+    const o: any = { status: s, recebido_em: s === "recebido" ? new Date().toISOString() : null };
+    if (s === "pedido" && !x.pedido_em) o.pedido_em = hojeLocal();
+    let r = await db().from("purchase_orders").update(o).eq("id", x.id);
+    if (r.error && /pedido_em/i.test(r.error.message)) { const { pedido_em: _omit, ...sem } = o; r = await db().from("purchase_orders").update(sem).eq("id", x.id); }
+    if (!r.error) load();
+    return r;
+  };
   async function fromPlan() {
     const cp = (await db().from("cutting_plans").select("data").eq("project_id", p.id).order("created_at", { ascending: false }).limit(1)).data?.[0];
     if (!cp) return toast("Importe a lista de peças primeiro.", "err");
@@ -145,7 +158,7 @@ export function Compras({ org, p, ev }: { org: string; p: any; ev: Ev }) {
       <input placeholder="Fornecedor" defaultValue={x.fornecedor ?? ""} onBlur={e => e.target.value !== (x.fornecedor ?? "") && patch(x.id, { fornecedor: e.target.value })} />
       <input placeholder="Custo R$" defaultValue={x.custo ?? ""} onBlur={e => patch(x.id, { custo: n2(e.target.value) || null })} />
       <input type="date" defaultValue={x.prazo ?? ""} onBlur={e => patch(x.id, { prazo: e.target.value || null })} />
-      <select value={x.status} onChange={async e => { const s = e.target.value; await patch(x.id, { status: s, recebido_em: s === "recebido" ? new Date().toISOString() : null }); if (s === "recebido") ev("compras", `Recebido: ${x.item}`); }}>
+      <select value={x.status} onChange={async e => { const s = e.target.value; const r = await mudarStatusCompra(x, s); if (!r.error && s === "recebido") ev("compras", `Recebido: ${x.item}`); }}>
         <option value="a_comprar">A comprar</option><option value="pedido">Pedido feito</option><option value="recebido">Recebido</option></select></div>)}</div>;
 }
 
