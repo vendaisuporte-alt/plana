@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
   montarMoveis, enquadrarCamera, paletaDeMaterial, posicionarRotulos,
+  faixaParede3D, ROTULO_DEPTH_TEST, ROTULO_RENDER_ORDER,
   type FerragemArquivo, type Painel3D,
 } from "@/lib/montagem3d";
 import { criarTexturaMadeira, seedDoNome } from "@/lib/texturas";
@@ -61,8 +62,14 @@ function rotuloSprite(texto: string, sub: string): THREE.Sprite {
   c.fillText(sub, 24, 14 + fs1 + 8);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+  // Etiqueta sempre visível: depthTest desligado e renderOrder alto —
+  // a etiqueta é anotação e não pode ser ocultada por um módulo mais
+  // alto que passe na frente dela (a Torre escondia o "m" final da
+  // etiqueta do Gaveteiro no teste de 6 dez 2026). Ver
+  // ROTULO_DEPTH_TEST / ROTULO_RENDER_ORDER em src/lib/montagem3d.ts.
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: ROTULO_DEPTH_TEST });
   const sp = new THREE.Sprite(mat);
+  sp.renderOrder = ROTULO_RENDER_ORDER;
   const escala = 0.0022;
   sp.scale.set(cv.width * escala, cv.height * escala, 1);
   return sp;
@@ -212,9 +219,17 @@ export default function Visualizacao3D({ parts, paredes, hardware }: { parts: Vi
           // Frentes (porta/gaveta) com contorno mais forte: a borda fina
           // (0,25) não separava a porta da lateral na tela.
           const ehFrente = pn.papel === "porta" || pn.papel === "frente_gaveta";
+          // Prateleira no modo Interior: contorno bem mais forte. A
+          // prateleira é uma caixa retangular (ver teste em
+          // test-ajustes-finais.ts) — o "trapézio branco" do teste de
+          // 6 dez 2026 é a face superior fina da prateleira vista em
+          // perspectiva através da porta translúcida, não um defeito de
+          // geometria. Com o contorno forte, o retângulo se lê mesmo
+          // através da porta.
+          const opacidadeAresta = interior && pn.papel === "prateleira" ? 0.9 : ehFrente ? 0.55 : 0.25;
           const arestas = new THREE.LineSegments(
             new THREE.EdgesGeometry(geo),
-            new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: ehFrente ? 0.55 : 0.25 })
+            new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: opacidadeAresta })
           );
           arestas.position.copy(box.position);
           grupo.add(arestas);
@@ -285,16 +300,18 @@ export default function Visualizacao3D({ parts, paredes, hardware }: { parts: Vi
         grupo.add(r.rotulo);
       });
       // Linha da parede, quando informada: uma FAIXA PLANA sobre o piso
-      // (4 mm de altura), atrás dos módulos. Antes era uma barra de
-      // 30×30 mm a 20 mm do piso, que ao girar a câmera 180° aparecia
-      // como uma barra escura e longa sobre o piso, junto à lateral da
-      // Torre — o artefato escuro do teste de 6 dez 2026.
-      if (cena.paredeMm != null && cena.paredeMm > 0 && cena.modulos.length) {
-        const paredeM = cena.paredeMm / 1000;
-        const x0 = Math.min(...cena.modulos.flatMap(m => m.paineis.map(p => p.x - p.w / 2)));
-        const geoParede = new THREE.BoxGeometry(paredeM, 0.004, 0.06);
+      // (4 mm de altura), atrás dos módulos, CONTIDA no vão ocupado
+      // pelos módulos (faixaParede3D) — antes ela tinha sempre a largura
+      // da parede a partir do primeiro módulo e os centímetros que
+      // sobravam apareciam como uma barrinha escura saindo da lateral
+      // da Torre, perto do chão (teste de 6 dez 2026).
+      const xsFaixa = cena.modulos.flatMap(m => m.paineis.map(p => p.x - p.w / 2));
+      const xeFaixa = cena.modulos.flatMap(m => m.paineis.map(p => p.x + p.w / 2));
+      const faixa = faixaParede3D(cena.paredeMm, Math.min(...xsFaixa), Math.max(...xeFaixa));
+      if (faixa) {
+        const geoParede = new THREE.BoxGeometry(faixa.larguraM, 0.004, 0.06);
         const parede = new THREE.Mesh(geoParede, new THREE.MeshStandardMaterial({ color: 0x6b7280 }));
-        parede.position.set(x0 + paredeM / 2, 0.002, -maxD / 2 - 0.15);
+        parede.position.set(faixa.xCentroM, 0.002, -maxD / 2 - 0.15);
         grupo.add(parede);
         descartaveis.push(geoParede, parede.material as THREE.Material);
       }

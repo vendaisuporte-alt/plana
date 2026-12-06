@@ -4,7 +4,7 @@ import { db, bearer } from "@/lib/browser";
 import { useToast } from "./ui";
 import { brl, DEFAULT_PARAMS } from "@/lib/pricing";
 import { round2 } from "@/lib/gestao";
-import { suggestMatches, normName } from "@/lib/import/match";
+import { suggestMatches, normName, rotuloMaterial } from "@/lib/import/match";
 import { computeCost, priceFromCost, avgPrice, type MaterialInfo } from "@/lib/import/cost";
 import { conferirAlertas } from "@/lib/alertas";
 import { AlertasLista } from "./Alertas";
@@ -303,12 +303,17 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
           return <div key={m.name} className="card-conciliacao">
             <div><b>{m.name}</b>{m.thicknessMm ? <span className="m"> · {m.thicknessMm}mm</span> : null}</div>
             <label className="m">Material do cadastro
-              <select value={map[m.name] ?? ""} onChange={e => setMap({ ...map, [m.name]: e.target.value })}>
+              <select value={map[m.name] ?? ""} onChange={e => setMap({ ...map, [m.name]: e.target.value })} style={{ width: "100%" }}>
                 <option value="">Escolher…</option>
-                {mats.map((x: any) => <option key={x.id} value={x.id}>{x.name}{x.thickness_mm ? ` · ${x.thickness_mm}mm` : ""}</option>)}
+                {mats.map((x: any) => <option key={x.id} value={x.id}>{rotuloMaterial(x)}</option>)}
                 <option value="novo">+ Criar material novo</option>
               </select>
             </label>
+            {/* O select corta nomes longos em janela estreita (o sufixo
+              "· 15mm" ficava escondido atrás da seta) — o nome completo
+              do material escolhido aparece por extenso aqui embaixo,
+              com quebra de linha, para nada se perder. */}
+            {(() => { const escolhido = mats.find((x: any) => x.id === map[m.name]); return escolhido ? <div className="m" style={{ overflowWrap: "anywhere" }}>Selecionado: <b>{rotuloMaterial(escolhido)}</b></div> : null; })()}
             {map[m.name] === "novo" && <label className="m">Tipo do material novo
               <select value={novo[m.name]?.type ?? "chapa"} onChange={e => setNovo({ ...novo, [m.name]: { type: e.target.value, thickness_mm: novo[m.name]?.thickness_mm ?? String(m.thicknessMm ?? "") } })}>
                 {["chapa", "ferragem", "fita", "outros"].map(t => <option key={t}>{t}</option>)}
