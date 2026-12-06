@@ -47,7 +47,7 @@ export default function VisualizacaoProjeto({ parts, paredes, hardware }: { part
   const escala = escalaParaContainer(larguraCaixa, 760);
   const resumo = resumoPecas(parts);
   return <div ref={caixaRef}>
-    <p className="m">O 3D monta o móvel a partir das peças do arquivo — carcaça, portas com puxadores, prateleiras, caixas de gaveta, dobradiças e corrediças — com as medidas reais. O aéreo fica suspenso acima do balcão (a altura de instalação, 1,45 m, é uma estimativa: o arquivo não informa a altura). As cores e texturas são aproximações do nome do material: o arquivo traz lista de peças, não o modelo 3D nem a cor exata. A largura do módulo é estimada pelas peças horizontais do arquivo e pode diferir em poucos milímetros da elevação 2D; a profundidade vem da lateral do arquivo (sem lateral, é ilustrativa).</p>
+    <p className="m">O 3D monta o móvel a partir das peças do arquivo — carcaça, portas com puxadores, prateleiras, caixas de gaveta, dobradiças e corrediças — com as medidas reais. O aéreo fica suspenso acima do balcão (a altura de instalação, 1,45 m, é uma estimativa: o arquivo não informa a altura). As cores e texturas são aproximações do nome do material: o arquivo traz lista de peças, não o modelo 3D nem a cor exata. A largura do módulo é a mesma em todas as vistas e nos alertas (regra única: peças horizontais + espessura das laterais); a profundidade vem da lateral do arquivo (sem lateral, é ilustrativa).</p>
     <p className="m">{resumo.texto} no arquivo.</p>
     <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
       <button className={vista === "elevacao" ? "btn" : "btn s"} onClick={() => setVista("elevacao")} aria-pressed={vista === "elevacao"}>Elevação 2D</button>

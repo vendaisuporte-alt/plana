@@ -34,7 +34,7 @@ export type EntradaArquivo = {
 };
 
 export type FonteArquivos = {
-  imports?: { id: string; source: string | null; filename: string | null; kind: string | null; rows: number | null; created_at: string | null; data?: { path?: string } | null }[];
+  imports?: { id: string; source: string | null; filename: string | null; kind: string | null; rows: number | null; created_at: string | null; data?: { path?: string; substituida_em?: string } | null }[];
   fotoAmbiente?: { photo: string; ambiente: string } | null;
   fotosVisita?: string[];
   fotosNf?: { id: string; nf: string | null; item: string | null; nf_foto: string; created_at: string | null }[];
@@ -57,6 +57,12 @@ export function montarEntradas(f: FonteArquivos): EntradaArquivo[] {
   const out: EntradaArquivo[] = [];
   for (const imp of f.imports ?? []) {
     const path = imp.data?.path ?? null;
+    // Importação substituída por uma reimportação (rows = 0 +
+    // data.substituida_em): a entrada continua na lista, mas marcada —
+    // antes, duas entradas iguais do mesmo arquivo apareciam lado a lado
+    // sem nenhuma explicação (teste de 6 dez 2026).
+    const substituidaEm = imp.data?.substituida_em ?? null;
+    const substituidaTxt = substituidaEm ? `Substituída em ${new Date(substituidaEm).toLocaleDateString("pt-BR")}` : null;
     out.push({
       id: `import-${imp.id}`,
       titulo: nomeArquivo(imp.filename, "Arquivo importado"),
@@ -64,9 +70,9 @@ export function montarEntradas(f: FonteArquivos): EntradaArquivo[] {
       data: imp.created_at,
       path,
       semArquivo: !path,
-      detalhe: path
+      detalhe: substituidaTxt ?? (path
         ? (imp.rows != null && imp.rows > 0 ? `${imp.rows} ${imp.rows === 1 ? "peça lida" : "peças lidas"}` : null)
-        : "Arquivo original não guardado — só o registro da importação.",
+        : "Arquivo original não guardado — só o registro da importação."),
     });
   }
   if (f.fotoAmbiente?.photo) {

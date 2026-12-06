@@ -18,16 +18,16 @@
 //   como algo que ela não é. A única inferência por geometria é o painel
 //   alto (≈ altura do módulo) virando lateral; o resto sem nome claro
 //   fica fora do desenho, com o motivo na tela.
-// - Largura do módulo: a largura livre entre as laterais, a partir do
-//   comprimento das peças horizontais (tampo, base, prateleira —
-//   `larguraInternaModulo`). A moda de todas as dimensões erra em casos
-//   reais (gaveteiro: a frente de 396 mm se repete mais que o tampo de
-//   364 mm; aéreo: o empate cai na profundidade). A largura estimada dos
-//   alertas e da elevação 2D continua sendo a moda — por isso o 3D pode
-//   mostrar uma largura um pouco diferente da elevação 2D, e a tela diz
-//   isso. A largura EXTERNA do móvel é a interna + 2× a espessura da
-//   lateral, porque tampo, base e prateleiras ficam ENTRE as laterais
-//   (o comprimento delas é a largura interna).
+// - Largura do módulo: UMA só regra (src/lib/largura.ts), usada pelos
+//   alertas, pela elevação 2D, pelos blocos 3D e pelo 3D: o comprimento
+//   das peças horizontais (tampo, base, prateleira, travessa) é a largura
+//   livre entre as laterais, e a externa soma 2× a espessura da lateral.
+//   Antes, os alertas e a elevação usavam a moda de todas as dimensões
+//   e o 3D usava só as horizontais — o Aéreo tinha 0,35 m na elevação
+//   e 0,90 m no 3D, e o alerta de parede ficava enganoso. A largura
+//   EXTERNA do móvel é a interna + 2× a espessura da lateral, porque
+//   tampo, base e prateleiras ficam ENTRE as laterais (o comprimento
+//   delas é a largura interna).
 // - Altura do módulo: a maior lateral (mesma regra da elevação 2D).
 // - Profundidade: a menor dimensão da lateral (a lateral é altura ×
 //   profundidade — ex.: 2100×580 → profundidade 580 mm). Sem lateral no
@@ -63,7 +63,7 @@
 //   o arquivo as traz — sem elas no arquivo, não se inventa nenhuma.
 
 import { agruparVisualizacao, ALTURA_AEREO_MM, type VisAmbiente, type VisModulo, type VisPart } from "./visualizacao";
-import { larguraModulo } from "./alertas";
+import { larguraModulo, larguraInternaModulo as larguraInternaUnificada, modaMedidas } from "./largura";
 
 // Re-exportado para quem já importava de visualizacao3d.ts.
 export { larguraModulo };
@@ -93,6 +93,12 @@ export type Painel3D = {
 };
 
 export type Puxador3D = {
+  /** Centro do puxador, em METROS (chão em y = 0, frente em z = +D/2) —
+   * a mesma unidade dos painéis e das ferragens. CAUSA RAIZ do teste de
+   * 6 dez 2026: o puxador era guardado em MILÍMETROS (x ≈ 419, y ≈ 351)
+   * e o componente o posicionava como se fosse metro — a barra ficava
+   * a ~400 m do móvel, fora do quadro, e nenhum puxador aparecia mesmo
+   * com zoom máximo. */
   x: number; y: number; z: number;
   comprimentoMm: number;
   orientacao: "vertical" | "horizontal";
@@ -131,10 +137,10 @@ export function modelosPuxador(hardware?: FerragemArquivo[]): ModeloPuxador[] {
 export type ModuloMontado = {
   nome: string;
   ambiente: string;
-  /** Largura interna estimada (mm) — a partir das peças horizontais do
-   * módulo; em geral igual à dos alertas e da elevação 2D, mas pode
-   * diferir quando a moda das dimensões erra (ex.: gaveteiro em que a
-   * frente de gaveta se repete mais que o tampo). */
+  /** Largura interna (mm) — a largura das peças horizontais do módulo
+   * (ALTURA_CORTE no XML Promob); a externa é esta + 2× a espessura da
+   * lateral e é a mesma dos alertas e da elevação 2D (regra única em
+   * src/lib/largura.ts). */
   larguraMm: number;
   /** Largura externa do móvel (mm) — interna + 2× espessura da lateral. */
   larguraExternaMm: number;
@@ -298,40 +304,12 @@ function dimHorizontal(p: VisPart & { raw?: Record<string, string> | null }): { 
 }
 
 /**
- * Largura interna do módulo a partir das peças horizontais (tampo, base,
- * prateleira, travessa): o comprimento mais comum dessas peças é a
- * largura livre entre as laterais. Sem peça horizontal, cai para o modo
- * de todas as dimensões (a regra antiga do alerta de parede).
- *
- * Por que não o modo de todas as dimensões? Num balcão de 1200 mm de
- * largura e 560 mm de profundidade, a profundidade se repete mais que a
- * largura (laterais + tampo + base) e o modo daria 560 mm — o módulo
- * sairia com metade da largura real. As peças horizontais não têm esse
- * problema: o tampo e a base medem a largura livre do módulo.
+ * Largura interna do módulo — delega para a regra única de
+ * src/lib/largura.ts (comprimento das peças horizontais). Mantida
+ * aqui com o mesmo nome para quem já importava de montagem3d.ts.
  */
 export function larguraInternaModulo(partes: VisPart[]): number {
-  const horizontais = partes.filter(p => {
-    const r = classificarPeca(p.name, p.descricao ?? null);
-    return r.papel === "tampo" || r.papel === "base" || r.papel === "prateleira" || r.papel === "travessa";
-  });
-  const fonte = horizontais.length ? horizontais : partes;
-  const vals: number[] = [];
-  for (const p of fonte) {
-    const dh = dimHorizontal(p as VisPart & { raw?: Record<string, string> | null });
-    for (let i = 0; i < (p.qty ?? 1); i++) vals.push(dh.extensao);
-  }
-  return moda(vals);
-}
-
-// Moda de uma lista de medidas (mesma tolerância da larguraModulo).
-function moda(dims: number[]): number {
-  if (!dims.length) return 0;
-  let best = dims[0], bestCount = 0;
-  for (const v of dims) {
-    const c = dims.filter(d => Math.abs(d - v) <= 5).length;
-    if (c > bestCount || (c === bestCount && v < best)) { best = v; bestCount = c; }
-  }
-  return best;
+  return larguraInternaUnificada(partes);
 }
 
 const GAP_MM = 2; // vão entre frentes vizinhas
@@ -368,7 +346,7 @@ export function montarModulo(mod: VisModulo, pecas: VisPart[], paredeMm: number 
   const porPapel = (papel: PapelPeca) => classificadas.filter(c => c.papel === papel);
   const laterais = porPapel("lateral");
   const espessuraLateral = laterais.length
-    ? moda(laterais.flatMap(c => (c.p.thickness_mm ?? 0) > 0 ? [c.p.thickness_mm as number] : [])) || 18
+    ? modaMedidas(laterais.flatMap(c => (c.p.thickness_mm ?? 0) > 0 ? [c.p.thickness_mm as number] : [])) || 18
     : 18;
   const t = espessuraLateral;
   // Profundidade: menor dimensão da lateral (altura × profundidade).
@@ -376,20 +354,17 @@ export function montarModulo(mod: VisModulo, pecas: VisPart[], paredeMm: number 
   const profundidadeIlustrativa = laterais.length === 0;
   const profundidadeMm = profundidadeIlustrativa
     ? PROFUNDIDADE_ILUSTRATIVA_MM
-    : moda(laterais.map(c => menor(c.p)));
+    : modaMedidas(laterais.map(c => menor(c.p)));
   if (profundidadeIlustrativa) notas.push("Profundidade ilustrativa (0,60 m) — o arquivo não informa a profundidade real");
   else notas.push(`Profundidade ${profundidadeMm} mm veio da lateral do arquivo`);
-  // Largura interna: a partir das peças horizontais (tampo, base,
-  // prateleira, travessa) — o comprimento delas é a largura livre entre
-  // as laterais. Não a moda de todas as dimensões: num gaveteiro de
-  // 400 mm, a frente de gaveta (396 mm) se repete mais que o tampo
-  // (364 mm) e a moda daria 396 mm; num aéreo, o empate entre as
-  // dimensões daria a profundidade (350 mm). A largura estimada dos
-  // alertas (mod.larguraMm) só vale como reserva. A largura EXTERNA é a
-  // interna + 2× a espessura da lateral, porque tampo, base e
-  // prateleiras ficam entre as laterais.
-  const larguraInternaMm = larguraInternaModulo(comMedida) || mod.larguraMm;
-  const larguraExternaMm = laterais.length ? larguraInternaMm + 2 * t : larguraInternaMm;
+  // Largura: UMA só regra (src/lib/largura.ts), a mesma dos alertas,
+  // da elevação 2D e dos blocos 3D — a EXTERNA (interna + 2× a espessura
+  // da lateral). `mod.larguraMm` já é a externa pela mesma regra e só
+  // vale como reserva quando não há peça com medida. Antes, aqui se
+  // usava a interna e os alertas a moda de todas as dimensões — o
+  // Aéreo tinha 0,90 m no 3D e 0,35 m na elevação e nos alertas.
+  const larguraExternaMm = larguraModulo(comMedida) || mod.larguraMm;
+  const larguraInternaMm = laterais.length ? Math.max(0, larguraExternaMm - 2 * t) : larguraExternaMm;
   const W = larguraExternaMm, H = mod.alturaMm, D = profundidadeMm;
   const paineis: Painel3D[] = [];
   const addPainel = (papel: Painel3D["papel"], inst: Instancia, x: number, y: number, z: number, w: number, h: number, d: number, eixoFino: Painel3D["eixoFino"]) => {
@@ -531,23 +506,42 @@ export function montarModulo(mod: VisModulo, pecas: VisPart[], paredeMm: number 
         const doArquivo = pegarModeloPuxador(f.inst.papel === "frente_gaveta" ? "frente_gaveta" : "porta");
         if (f.inst.papel === "frente_gaveta") {
           const comp = doArquivo ?? Math.min(320, Math.max(96, Math.round(f.larg * 0.45)));
-          puxadores.push({ x: centroX, y: centroY, z: z + f.esp / 2 + 22, comprimentoMm: comp, orientacao: "horizontal", representacao: doArquivo == null });
+          // Puxador3D é em METROS (como os painéis): as coordenadas
+          // aqui estão em mm e precisam ser convertidas — antes iam
+          // em mm para o componente, que as lia como metros, e a
+          // barra ficava a ~400 m do móvel, invisível.
+          puxadores.push({ x: centroX / 1000, y: centroY / 1000, z: (z + f.esp / 2 + 22) / 1000, comprimentoMm: comp, orientacao: "horizontal", representacao: doArquivo == null });
         } else {
           const comp = doArquivo ?? Math.min(220, Math.max(96, Math.round(f.alt * 0.2)));
           // Puxador na borda mais próxima do centro do módulo (portas
           // duplas: junto ao vão central; porta única: na borda direita).
           const naDireita = fileira.length === 1 || idx === 0;
           const px = naDireita ? x + f.larg - 30 : x + 30;
-          puxadores.push({ x: px, y: centroY, z: z + f.esp / 2 + 22, comprimentoMm: comp, orientacao: "vertical", representacao: doArquivo == null });
+          puxadores.push({ x: px / 1000, y: centroY / 1000, z: (z + f.esp / 2 + 22) / 1000, comprimentoMm: comp, orientacao: "vertical", representacao: doArquivo == null });
         }
       }
       x += f.larg + GAP_MM;
     });
     topoY -= alturaFileira + GAP_MM;
   }
-  if (puxadoresArquivo.length) notas.push(`Puxadores conforme o arquivo (${qtdPuxadoresArquivo} un: ${puxadoresArquivo.map(h => `${h.qty}× ${h.name}`).join(", ")})`);
-  else if (puxadores.length) notas.push("Puxadores representados — o arquivo não informa o modelo real");
-  if (frentes.length > maxPuxadores) notas.push(`Faltam puxadores no arquivo para ${frentes.length - maxPuxadores} frente(s) — ficam sem puxador no desenho`);
+  // Notas POR MÓDULO: cada módulo mostra só a ferragem que ELE tem.
+  // Antes, todos repetiam os totais GLOBAIS do arquivo (9 puxadores,
+  // 12 dobradiças, 6 corrediças) — e a nota de corrediças aparecia até
+  // no Aéreo, que não tem gaveta.
+  const puxPorModelo = new Map<string, { n: number; comp: number; orientacao: string; repr: boolean }>();
+  for (const px of puxadores) {
+    const chave = `${px.orientacao}-${px.comprimentoMm}-${px.representacao ? "repr" : "arq"}`;
+    const e = puxPorModelo.get(chave) ?? { n: 0, comp: px.comprimentoMm, orientacao: px.orientacao, repr: px.representacao };
+    e.n++; puxPorModelo.set(chave, e);
+  }
+  for (const e of puxPorModelo.values()) {
+    const onde = e.orientacao === "vertical" ? "nas portas" : "nas gavetas";
+    notas.push(e.repr
+      ? `Puxadores representados (${e.n}× barra ${e.comp} mm ${onde}) — o arquivo não informa o modelo real`
+      : `Puxadores: ${e.n}× barra ${e.comp} mm ${onde} (conforme o arquivo)`);
+  }
+  const semPuxador = frentesDesenhadas.length - puxadores.length;
+  if (semPuxador > 0) notas.push(`Faltam puxadores no arquivo para ${semPuxador} frente(s) deste módulo — ficam sem puxador no desenho`);
 
   // Dobradiças e corrediças: ferragem que existe no arquivo não some do
   // desenho. Dobradiça: 2 placas por porta, no lado da dobradiça (o
@@ -601,8 +595,8 @@ export function montarModulo(mod: VisModulo, pecas: VisPart[], paredeMm: number 
       }
     }
   }
-  if (qtdDobradicas > 0) notas.push(`Dobradiças nas portas (2 por porta, conforme o arquivo: ${qtdDobradicas}×)`);
-  if (qtdCorredicas > 0) notas.push(`Corrediças nas gavetas (2 por gaveta, conforme o arquivo: ${qtdCorredicas}×)`);
+  if (dobradicasUsadas > 0) notas.push(`Dobradiças: ${dobradicasUsadas}× nas portas (2 por porta, conforme o arquivo)`);
+  if (corredicasUsadas > 0) notas.push(`Corrediças: ${corredicasUsadas}× nas gavetas (2 por gaveta, conforme o arquivo)`);
   if (caixasGaveta.length) notas.push("Caixas de gaveta desenhadas atrás das frentes — visíveis no modo Interior");
 
   // O que não virou desenho vai para a legenda, com o motivo.
@@ -729,3 +723,52 @@ export function enquadrarCamera(larguraTotalM: number, alturaMaxM: number, profu
 // Compatibilidade: quem importava a cena de caixas de visualizacao3d.ts
 // continua encontrando estes nomes aqui.
 export type { VisAmbiente, VisModulo, VisPart };
+
+// ---- Etiquetas do 3D (sem sobreposição) ----
+// A etiqueta do módulo é um sprite com o nome e as medidas. A métrica
+// aqui é a mesma do sprite do componente (título 44 px, subtítulo
+// 34 px, padding lateral 48 px, altura 122 px, escala 0,0022 m/px).
+export const ROTULO_ESCALA_M_POR_PX = 0.0022;
+
+/** Tamanho estimado da etiqueta em metros, a partir dos textos. */
+export function tamanhoRotulo(texto: string, sub: string): { larguraM: number; alturaM: number } {
+  const larguraPx = Math.max(texto.length * 22, sub.length * 17) + 48;
+  return { larguraM: larguraPx * ROTULO_ESCALA_M_POR_PX, alturaM: 122 * ROTULO_ESCALA_M_POR_PX };
+}
+
+export type Rotulo3D = {
+  /** Centro horizontal da etiqueta, em metros (posição x do módulo). */
+  x: number;
+  /** Topo do módulo, em metros (a etiqueta começa acima daqui). */
+  topoY: number;
+  larguraM: number;
+  alturaM: number;
+};
+
+/** Posiciona as etiquetas dos módulos no 3D sem sobreposição nem texto
+ * cortado: etiquetas cujos intervalos em x se cruzam e que ficariam na
+ * mesma altura são empilhadas (a de cima sobe). Antes, a etiqueta do
+ * Aéreo era coberta pela da Torre e a do Balcão pela do Gaveteiro.
+ * Devolve a altura da BASE de cada etiqueta, na ordem de entrada. */
+export function posicionarRotulos(rotulos: Rotulo3D[]): number[] {
+  const colocados: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  const MARGEM = 0.06;
+  return rotulos.map(r => {
+    let y = r.topoY + 0.28;
+    const x0 = r.x - r.larguraM / 2, x1 = r.x + r.larguraM / 2;
+    let mudou = true;
+    while (mudou) {
+      mudou = false;
+      for (const c of colocados) {
+        const sobrepoeX = x0 < c.x1 && x1 > c.x0;
+        const sobrepoeY = y < c.y1 + MARGEM && y + r.alturaM + MARGEM > c.y0;
+        if (sobrepoeX && sobrepoeY) {
+          y = c.y1 + MARGEM;
+          mudou = true;
+        }
+      }
+    }
+    colocados.push({ x0, x1, y0: y, y1: y + r.alturaM });
+    return y;
+  });
+}

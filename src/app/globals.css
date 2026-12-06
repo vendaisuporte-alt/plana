@@ -49,21 +49,16 @@ label.m{display:flex;flex-direction:column;gap:6px;font-weight:500}
    em 3 colunas, com quebra de palavra nas células. */
 .pecas-previa{table-layout:fixed;width:100%}
 .pecas-previa td{overflow-wrap:anywhere}
-/* Tabela de conciliação de materiais: o mesmo padrão da prévia de peças.
-   Antes, transbordava em 886 px — "Material cadastrado" cortava como
-   "MDF BP BRANC…" e a coluna "Sugestão" sumia sem rolagem horizontal.
-   Layout fixo em 3 colunas (30/45/25), com quebra de palavra e o select
-   ocupando a largura da coluna, sem estourar. */
-.conciliacao{table-layout:fixed;width:100%}
-.conciliacao th:nth-child(1),.conciliacao td:nth-child(1){width:30%}
-.conciliacao th:nth-child(2),.conciliacao td:nth-child(2){width:45%}
-.conciliacao th:nth-child(3),.conciliacao td:nth-child(3){width:25%}
-.conciliacao td{overflow-wrap:anywhere}
-.conciliacao th{white-space:normal}
-.conciliacao select{width:100%;max-width:100%}
+/* Conciliação de materiais: UM CARTÃO POR MATERIAL, empilhado — o nome
+   completo do material do arquivo, o select com o nome completo do
+   material do cadastro e o mapeamento guardado sem quebra no meio das
+   palavras. Antes era uma tabela de 3 colunas que em 886 px espremia o
+   select para "MDF BP BRA…" e quebrava o mapeamento ("mapeame / nto"). */
+.card-conciliacao{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.card-conciliacao select{width:100%}
 @media(max-width:860px){
- .sc table.pecas-previa,.sc table.conciliacao{min-width:0}
- .pecas-previa th,.pecas-previa td,.conciliacao th,.conciliacao td{padding:8px 6px}
+ .sc table.pecas-previa{min-width:0}
+ .pecas-previa th,.pecas-previa td{padding:8px 6px}
 }
 table{width:100%;border-collapse:collapse}
 th{font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mut);text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}

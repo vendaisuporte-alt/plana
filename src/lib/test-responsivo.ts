@@ -1,5 +1,5 @@
 // Teste do desenho responsivo (src/lib/visualizacao.ts) — roda em Node puro.
-// Compilar: npx tsc src/lib/test-responsivo.ts src/lib/visualizacao.ts src/lib/alertas.ts src/lib/import/xml.ts src/lib/import/index.ts src/lib/import/match.ts --outDir /tmp/resp-teste --module commonjs --target es2020 --skipLibCheck
+// Compilar: npx tsc src/lib/test-responsivo.ts src/lib/visualizacao.ts src/lib/alertas.ts src/lib/largura.ts src/lib/import/xml.ts src/lib/import/index.ts src/lib/import/match.ts --outDir /tmp/resp-teste --module commonjs --target es2020 --skipLibCheck
 // Rodar: node /tmp/resp-teste/test-responsivo.js
 import { viewBoxSvg, escalaParaContainer } from "./visualizacao";
 

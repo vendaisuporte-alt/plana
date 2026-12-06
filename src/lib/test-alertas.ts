@@ -1,5 +1,5 @@
 // Teste das regras de alertas (src/lib/alertas.ts) — roda em Node puro.
-// Compilar: npx tsc src/lib/alertas.ts --outDir /tmp/alertas-teste --module commonjs --target es2020
+// Compilar: npx tsc src/lib/alertas.ts src/lib/largura.ts --outDir /tmp/alertas-teste --module commonjs --target es2020
 // Rodar: node /tmp/alertas-teste/test-alertas.js
 import { conferirAlertas } from "./alertas";
 

@@ -50,5 +50,19 @@ check("ordenado: mais recente primeiro", entradas[0]?.id === "import-i4" && entr
 // Sem nada: lista vazia, sem inventar arquivo.
 check("sem fontes: lista vazia", montarEntradas({}).length === 0);
 
+// Importação substituída por reimportação (rows = 0 + data.substituida_em):
+// a entrada continua na lista, mas MARCADA — antes, duas entradas iguais
+// do mesmo arquivo apareciam lado a lado sem nenhuma explicação (teste
+// de 6 dez 2026: "xml-teste-cozinha-completa.xml · 06/12/2026" duas vezes).
+const comSubstituida = montarEntradas({
+  imports: [
+    { id: "n1", source: "promob", filename: "xml-teste-cozinha-completa.xml", kind: "xml", rows: 31, created_at: "2026-12-06T13:50:00.000Z", data: { path: "org/imports/pid/130-cozinha.xml" } },
+    { id: "a1", source: "promob", filename: "xml-teste-cozinha-completa.xml", kind: "xml", rows: 0, created_at: "2026-12-06T12:00:00.000Z", data: { path: "org/imports/pid/129-cozinha.xml", substituida_em: "2026-12-06T13:50:00.000Z" } },
+  ],
+});
+const subst = comSubstituida.find(e => e.id === "import-a1");
+check("substituída: detalhe marca a data da substituição", subst?.detalhe === "Substituída em 06/12/2026", subst?.detalhe);
+check("substituída: não se confunde com a atual", comSubstituida.filter(e => e.titulo === "xml-teste-cozinha-completa.xml").length === 2 && comSubstituida.find(e => e.id === "import-n1")?.detalhe === "31 peças lidas", comSubstituida.map(e => e.detalhe));
+
 console.log(`\n${ok} ok, ${fail} falhou`);
 process.exit(fail ? 1 : 0);

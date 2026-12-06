@@ -1,6 +1,6 @@
 // Teste da visualização do projeto importado (src/lib/visualizacao.ts) —
 // roda em Node puro.
-// Compilar: npx tsc src/lib/visualizacao.ts src/lib/alertas.ts src/lib/import/xml.ts src/lib/import/index.ts src/lib/import/match.ts --outDir /tmp/vis-teste --module commonjs --target es2020
+// Compilar: npx tsc src/lib/visualizacao.ts src/lib/alertas.ts src/lib/largura.ts src/lib/import/xml.ts src/lib/import/index.ts src/lib/import/match.ts --outDir /tmp/vis-teste --module commonjs --target es2020
 // Rodar: node /tmp/vis-teste/test-visualizacao.js /caminho/do/xml-teste-alertas.xml
 import * as fs from "fs";
 import { agruparVisualizacao, layoutElevacao, layoutBlocos, resumoPecas } from "./visualizacao";
@@ -25,7 +25,12 @@ check("agrupar: 1 ambiente (Cozinha)", amb.length === 1 && amb[0].ambiente === "
 check("agrupar: 2 módulos", amb[0]?.modulos.length === 2, amb[0]?.modulos.map(m => m.nome));
 const mod1 = amb[0]?.modulos.find(m => m.nome === "Modulo 1");
 const mod2 = amb[0]?.modulos.find(m => m.nome === "Modulo 2");
-check("Modulo 1: largura 2600 (moda, igual ao alerta de produção)", mod1?.larguraMm === 2600, mod1?.larguraMm);
+// A largura é a EXTERNA (regra única de src/lib/largura.ts): o Modulo 1
+// tem a prateleira de 2600 mm entre duas laterais de 15 mm — 2600 + 2×15
+// = 2630 mm. Antes, a moda de todas as dimensões dava 2600 mm e o
+// alerta de parede dizia "faltam 0,80 m" para o total de 3,20 m; agora
+// o total é 3,23 m e faltam 0,83 m na parede de 2,40 m.
+check("Modulo 1: largura externa 2630 (2600 + 2×15 da lateral)", mod1?.larguraMm === 2630, mod1?.larguraMm);
 check("Modulo 1: altura 2600 (maior peça)", mod1?.alturaMm === 2600, mod1?.alturaMm);
 check("Modulo 1: 6 peças (2+3+1)", mod1?.pecas === 6, mod1?.pecas);
 check("Modulo 1: 3 tipos de peça", mod1?.tipos === 3, mod1?.tipos);
@@ -33,7 +38,7 @@ check("Modulo 2: largura 600", mod2?.larguraMm === 600, mod2?.larguraMm);
 check("Modulo 2: altura 2900 (painel)", mod2?.alturaMm === 2900, mod2?.alturaMm);
 check("Modulo 2: 2 peças", mod2?.pecas === 2, mod2?.pecas);
 check("Modulo 2: 2 tipos de peça", mod2?.tipos === 2, mod2?.tipos);
-check("total dos módulos: 3200 mm (3,20 m, igual ao alerta)", amb[0]?.totalMm === 3200, amb[0]?.totalMm);
+check("total dos módulos: 3230 mm (3,23 m, igual ao alerta)", amb[0]?.totalMm === 3230, amb[0]?.totalMm);
 // Contagem unificada: a importação contava linhas distintas (5) e o
 // Projetista contava quantidades (8) — agora as duas telas mostram
 // "5 tipos · 8 peças".
@@ -69,6 +74,12 @@ const csvParts = importParts(csv, { unit: "mm" });
 check("CSV: 3 tipos de peça lidos", csvParts.parts.length === 3, csvParts.parts.length);
 const ambCsv = agruparVisualizacao(csvParts.parts.map(p => ({ ...p, ambiente: null })));
 check("CSV: 1 módulo 'Sem módulo'", ambCsv[0]?.modulos.length === 1 && ambCsv[0]?.modulos[0]?.nome === "Sem módulo", ambCsv[0]?.modulos.map(m => m.nome));
+// O CSV nomeia as peças genericamente ("Peça 1", "Peça 2") — a
+// designação (Lateral, Prateleira) fica só em raw.Designation, então a
+// regra não enxerga os papéis e cai no fallback (moda de todas as
+// dimensões = 2600). A espessura da lateral não pode ser somada sem
+// saber qual peça é lateral — mudar o nome no importador CSV é outro
+// trabalho, fora desta correção.
 check("CSV: largura 2600, altura 2600", ambCsv[0]?.modulos[0]?.larguraMm === 2600 && ambCsv[0]?.modulos[0]?.alturaMm === 2600, ambCsv[0]?.modulos[0]);
 
 // 5 · Peça sem medida: não entra no desenho, mas o módulo avisa.
@@ -77,7 +88,11 @@ const comFalha = agruparVisualizacao([
   { name: "Peça sem medida", module: "Modulo 1", material: null, length_mm: 0, width_mm: 0, qty: 1, ambiente: "Cozinha" },
 ]);
 check("sem medida: módulo marcado semMedida", comFalha[0]?.modulos[0]?.semMedida === true, comFalha[0]?.modulos[0]);
-check("sem medida: largura usa só as peças com medida (empate 2600/600 prefere o menor, como nos alertas)", comFalha[0]?.modulos[0]?.larguraMm === 600, comFalha[0]?.modulos[0]?.larguraMm);
+// Módulo só com lateral (sem peça horizontal e sem peça não-lateral): a
+// largura não pode ser estimada — 0, em vez de inventar uma largura a
+// partir da altura/profundidade da lateral. O módulo vai para
+// semDesenho no 3D e não some da lista: ele aparece marcado sem medida.
+check("sem medida: sem peça horizontal, largura 0 (não inventa)", comFalha[0]?.modulos[0]?.larguraMm === 0, comFalha[0]?.modulos[0]?.larguraMm);
 
 console.log(`\n${ok} ok, ${fail} falhou`);
 process.exit(fail ? 1 : 0);

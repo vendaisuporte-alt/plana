@@ -193,7 +193,7 @@ export default function Projetista() {
     setSims(jobs.map(j => ({ ...j, url: j.output_path ? (byPath.get(j.output_path) ?? "") : "" })).filter(s => s.url));
     setPanelReady(true);
   }
-  useEffect(() => { loadPanel(); if (org && pid) db().from("imports").select("id,source,filename,rows,created_at").eq("project_id", pid).order("created_at", { ascending: false }).then(r => setImports(r.data ?? [])); }, [org, pid]);
+  useEffect(() => { loadPanel(); if (org && pid) db().from("imports").select("id,source,filename,rows,created_at,data").eq("project_id", pid).order("created_at", { ascending: false }).then(r => setImports(r.data ?? [])); }, [org, pid]);
 
   // Importar o projeto feito em outra ferramenta (Promob, SketchUp…): o
   // arquivo fica guardado no bucket e registrado no projeto. A leitura do
@@ -442,7 +442,7 @@ export default function Projetista() {
   // desenho: o Projetista só lê o que veio de outra ferramenta). O teto do
   // custo é a última proposta, ou o valor do projeto quando não há proposta.
   const alertas = pid && panelReady && parts.length ? conferirAlertas({
-    parts: parts.map(p => ({ name: p.name, module: p.module, material: p.material, thickness_mm: p.thickness_mm, length_mm: p.length_mm, width_mm: p.width_mm, qty: p.qty, ambiente: p.raw?.ambiente ?? "Cozinha" })),
+    parts: parts.map(p => ({ name: p.name, module: p.module, material: p.material, thickness_mm: p.thickness_mm, length_mm: p.length_mm, width_mm: p.width_mm, qty: p.qty, ambiente: p.raw?.ambiente ?? "Cozinha", raw: p.raw ?? null })),
     paredesMm: paredes,
     precoFinal: Number.isFinite(tot.preco) ? tot.preco : null,
     orcamento: quote?.total ?? projValue ?? null,
@@ -461,7 +461,7 @@ export default function Projetista() {
       <div className="lbl">Importar projeto</div>
       <p className="m">Suba o arquivo do projeto feito em Promob, SketchUp ou outra ferramenta (o arquivo fica guardado e ligado a este projeto). Para o sistema ler as peças e calcular o custo, abra a aba <b>Importar projeto</b> dentro do projeto. Todos os arquivos do projeto ficam na aba <b>Arquivos</b>.</p>
       <label className="btn s" style={{ cursor: "pointer" }}>{importing ? "Enviando…" : "Enviar arquivo do projeto"}<input type="file" style={{ display: "none" }} disabled={importing} onChange={e => { const f = e.target.files?.[0]; if (f) uploadImport(f); e.target.value = ""; }} /></label>
-      {imports.length > 0 && <div style={{ marginTop: 12 }}>{imports.map((x: any) => <p key={x.id} className="m" style={{ margin: "4px 0" }}><b>{x.filename}</b> · {new Date(x.created_at).toLocaleDateString("pt-BR")}</p>)}</div>}
+      {imports.length > 0 && <div style={{ marginTop: 12 }}>{imports.map((x: any) => <p key={x.id} className="m" style={{ margin: "4px 0" }}><b>{x.filename}</b> · {new Date(x.created_at).toLocaleDateString("pt-BR")}{x.data?.substituida_em ? ` · substituída em ${new Date(x.data.substituida_em).toLocaleDateString("pt-BR")}` : ""}</p>)}</div>}
       {pid && <p style={{ marginTop: 8 }}><Link className="lnk" href={`/app/projetos/${pid}`}>Ver todos os arquivos do projeto →</Link></p>}
     </div>}
     {PROJETISTA_LEITOR && !pid && <div className="card">
