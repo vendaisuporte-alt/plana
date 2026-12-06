@@ -1,15 +1,19 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { agruparVisualizacao, layoutElevacao, layoutBlocos, viewBoxSvg, escalaParaContainer, fmtM, type VisPart } from "@/lib/visualizacao";
+import { agruparVisualizacao, layoutElevacao, layoutBlocos, viewBoxSvg, escalaParaContainer, fmtM, resumoPecas, type VisPart } from "@/lib/visualizacao";
+import type { FerragemArquivo } from "@/lib/montagem3d";
 
 // Visualização do projeto importado (Projetista leitor): desenho
 // esquemático a partir das peças que vieram do arquivo exportado —
-// elevação 2D por ambiente, vista em blocos 3D e modo 3D (orbitar/zoom).
-// Não é projeto executivo e não inventa medida: a largura do módulo é
-// estimada pela moda das peças (a mesma regra dos alertas), a altura é
-// a maior peça do módulo e a profundidade do 3D é só visual, porque o
-// arquivo não informa a profundidade real do móvel.
+// elevação 2D por ambiente, vista em blocos 3D e modo 3D (orbitar/zoom),
+// que MONTA o móvel: carcaça, portas com puxadores, prateleiras e fundo,
+// com as medidas reais do arquivo e texturas a partir do nome do material.
+// O arquivo não traz o modelo 3D nem a cor exata — o 3D é uma montagem
+// fiel a partir dos dados do arquivo, e a tela diz isso. A largura do
+// módulo é estimada pela moda das peças (a mesma regra dos alertas), a
+// altura é a maior peça do módulo e a profundidade vem da lateral do
+// arquivo (sem lateral, é ilustrativa).
 //
 // Tela estreita: os SVGs usam viewBox e ocupam 100% da largura do
 // cartão (limitados à largura natural), então o desenho inteiro sempre
@@ -22,7 +26,7 @@ const Visualizacao3D = dynamic(() => import("./Visualizacao3D"), {
   loading: () => <p className="m">Carregando o 3D…</p>,
 });
 
-export default function VisualizacaoProjeto({ parts, paredes }: { parts: VisPart[]; paredes: Record<string, number> }) {
+export default function VisualizacaoProjeto({ parts, paredes, hardware }: { parts: VisPart[]; paredes: Record<string, number>; hardware?: FerragemArquivo[] }) {
   const [vista, setVista] = useState<"elevacao" | "blocos" | "3d">("elevacao");
   const ambientes = useMemo(() => agruparVisualizacao(parts), [parts]);
   // Largura do cartão, para avisar quando o desenho está reduzido.
@@ -39,15 +43,17 @@ export default function VisualizacaoProjeto({ parts, paredes }: { parts: VisPart
   if (!ambientes.length) return <p className="m">Nenhuma peça importada ainda — a visualização aparece quando o projeto chega do Promob, SketchUp ou outra ferramenta (aba Importar projeto).</p>;
   const semDesenho = ambientes.every(a => a.modulos.every(m => !(m.larguraMm > 0 && m.alturaMm > 0)));
   const escala = escalaParaContainer(larguraCaixa, 760);
+  const resumo = resumoPecas(parts);
   return <div ref={caixaRef}>
-    <p className="m">Desenho esquemático a partir das medidas do arquivo importado — não é projeto executivo. A largura do módulo é estimada pelas peças (a mesma regra dos alertas) e a profundidade do 3D é ilustrativa: o arquivo não informa a profundidade real.</p>
+    <p className="m">O 3D monta o móvel a partir das peças do arquivo — carcaça, portas com puxadores, prateleiras e fundo — com as medidas reais. As cores e texturas são aproximações do nome do material: o arquivo traz lista de peças, não o modelo 3D nem a cor exata. A largura do módulo é estimada pelas peças horizontais do arquivo e pode diferir em poucos milímetros da elevação 2D; a profundidade vem da lateral do arquivo (sem lateral, é ilustrativa).</p>
+    <p className="m">{resumo.texto} no arquivo.</p>
     <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
       <button className={vista === "elevacao" ? "btn" : "btn s"} onClick={() => setVista("elevacao")} aria-pressed={vista === "elevacao"}>Elevação 2D</button>
       <button className={vista === "blocos" ? "btn" : "btn s"} onClick={() => setVista("blocos")} aria-pressed={vista === "blocos"}>Blocos 3D</button>
       <button className={vista === "3d" ? "btn" : "btn s"} onClick={() => setVista("3d")} aria-pressed={vista === "3d"}>3D</button>
     </div>
     {vista === "3d" ? (
-      <Visualizacao3D parts={parts} paredes={paredes} />
+      <Visualizacao3D parts={parts} paredes={paredes} hardware={hardware} />
     ) : (<>
     {escala < 0.7 && <p className="m">Desenho reduzido para caber na tela — as medidas de cada módulo estão no resumo abaixo.</p>}
     {semDesenho && <p className="m">As peças importadas não têm medida suficiente para desenhar — confira o arquivo importado.</p>}
@@ -68,7 +74,7 @@ export default function VisualizacaoProjeto({ parts, paredes }: { parts: VisPart
                 <rect x={m.x} y={m.y} width={m.w} height={m.h} fill={m.excedeParede ? "var(--bad)" : "var(--acc)"} fillOpacity={0.18} stroke={m.excedeParede ? "var(--bad)" : "var(--acc)"} strokeWidth={1.5} />
                 <text x={m.x + m.w / 2} y={m.y + 17} textAnchor="middle" fontSize={12} fill="var(--fg)">{m.nome}</text>
                 <text x={m.x + m.w / 2} y={m.y + 32} textAnchor="middle" fontSize={11} fill="var(--mut)">{fmtM(m.larguraMm)} × {fmtM(m.alturaMm)}</text>
-                <text x={m.x + m.w / 2} y={m.y + 47} textAnchor="middle" fontSize={11} fill="var(--mut)">{m.pecas} {m.pecas === 1 ? "peça" : "peças"}</text>
+                <text x={m.x + m.w / 2} y={m.y + 47} textAnchor="middle" fontSize={11} fill="var(--mut)">{m.tipos} tipos · {m.pecas} peças</text>
               </g>
             ))}
             {elev.paredePx != null && <g>
@@ -91,7 +97,7 @@ export default function VisualizacaoProjeto({ parts, paredes }: { parts: VisPart
             <p className="m">Profundidade ilustrativa — o arquivo não informa a profundidade real do móvel.</p>
           </div>
         )}
-        <p className="m">{amb.modulos.map(m => `${m.nome}: ${fmtM(m.larguraMm)} × ${fmtM(m.alturaMm)} · ${m.pecas} peças${m.materiais.length ? ` · ${m.materiais.join(", ")}` : ""}`).join(" | ")}</p>
+        <p className="m">{amb.modulos.map(m => `${m.nome}: ${fmtM(m.larguraMm)} × ${fmtM(m.alturaMm)} · ${m.tipos} tipos · ${m.pecas} peças${m.materiais.length ? ` · ${m.materiais.join(", ")}` : ""}`).join(" | ")}</p>
       </div>;
     })}
     </>)}

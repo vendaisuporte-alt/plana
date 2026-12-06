@@ -11,6 +11,7 @@ import { calcularOpcao, resumoEscolha, descontoValido, DESCONTO_SEM_MONTAGEM_PAD
 import { useToast, DecimalInput } from "./ui";
 import ImportWizard from "./ImportWizard";
 import ArquivosProjeto from "./ArquivosProjeto";
+import { chaveAbaProjeto, abaInicialProjeto } from "@/lib/abas";
 
 // Fase UX: a página do projeto deixa de ser uma rolagem única e passa a ser
 // stepper + cartão de próximo passo + abas guiadas pela etapa. Nenhuma
@@ -21,10 +22,6 @@ const TABS: [string, string][] = [
   ["contrato", "Contrato e pagamentos"], ["producao", "Produção"], ["financeiro", "Financeiro"],
   ["importar", "Importar projeto"], ["arquivos", "Arquivos"],
 ];
-const TAB_POR_ETAPA: Record<string, string> = {
-  lead: "visao", visita: "visita", orcamento: "orcamento", aprovado: "contrato",
-  producao: "producao", instalacao: "producao", posvenda: "financeiro",
-};
 const NEXT: Record<string, { t: string; d: string; tab: string; cta: string }> = {
   lead: { t: "Agendar a visita técnica", d: "Combine dia e hora com o cliente e confirme o endereço.", tab: "visita", cta: "Ir para a visita" },
   visita: { t: "Fazer a visita e validar a medição", d: "Checklist, medidas e ao menos uma foto.", tab: "visita", cta: "Validar a medição" },
@@ -57,7 +54,11 @@ function TabelaAmbientes({ rooms, setRooms, t, pr }: { rooms: Room[]; setRooms: 
 
 export default function Project({ org, p, onSaved }: { org: string; p: any; onSaved: () => void }) {
   const toast = useToast();
-  const [tab, setTab] = useState(TAB_POR_ETAPA[p.stage ?? "lead"] ?? "visao");
+  // A aba ativa fica guardada na sessão, por projeto: ao recarregar, a
+  // página volta na mesma aba (antes, voltava para a aba da etapa — quem
+  // estava no meio de uma importação tinha de clicar de novo).
+  const [tab, setTab] = useState(() => abaInicialProjeto(p.stage ?? "lead", (() => { try { return sessionStorage.getItem(chaveAbaProjeto(p.id)); } catch { return null; } })()));
+  useEffect(() => { try { sessionStorage.setItem(chaveAbaProjeto(p.id), tab); } catch { /* sem storage */ } }, [tab, p.id]);
   const [tl, setTl] = useState<any[]>([]); const [note, setNote] = useState("");
   const [rooms, setRooms] = useState<Room[]>([{ n: "Cozinha", ml: 6, ac: Object.keys(DEFAULT_TABLE.ac)[0], fp: false, led: false, gav: 4 }]);
   const [t, setT] = useState<Table>(DEFAULT_TABLE); const [tid, setTid] = useState<string>(); const [pr, setPr] = useState<Params>(DEFAULT_PARAMS);

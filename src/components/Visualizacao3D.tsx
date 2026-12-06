@@ -2,19 +2,27 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { cena3D, PROFUNDIDADE_ILUSTRATIVA_MM } from "@/lib/visualizacao3d";
-import { fmtM, type VisPart } from "@/lib/visualizacao";
+import {
+  montarMoveis, enquadrarCamera, paletaDeMaterial,
+  type FerragemArquivo, type Painel3D,
+} from "@/lib/montagem3d";
+import { criarTexturaMadeira, seedDoNome } from "@/lib/texturas";
+import { fmtM, resumoPecas, type VisPart } from "@/lib/visualizacao";
 
 // Modo 3D do Projetista leitor — só visualização: orbitar, girar e zoom.
 // Sem editar, sem mover peças, sem criar projeto. O three.js só é
 // carregado quando o usuário abre esta vista (import dinâmico em
 // VisualizacaoProjeto), para não pesar as outras telas.
 //
-// O que o 3D mostra: cada módulo é uma caixa com a largura estimada pelas
-// peças e a altura da maior peça — as duas medidas reais do arquivo. A
-// profundidade é fixa e ilustrativa (0,60 m) e a cor é por família de
-// acabamento (também ilustrativa): o arquivo traz o nome do material, não
-// a cor nem a profundidade real. Peça sem medida não renderiza.
+// O que o 3D mostra agora: o móvel MONTADO a partir das peças do arquivo
+// — carcaça (laterais, tampo, base, fundo), portas e frentes de gaveta
+// com puxadores, prateleiras — com as medidas reais do arquivo. As cores
+// e texturas são aproximações do nome do material (o arquivo traz o nome,
+// não a cor exata) e a fita de borda é um tom mais escuro da mesma cor,
+// nas faces estreitas do painel. A profundidade vem da lateral do
+// arquivo; sem lateral, é ilustrativa (0,60 m) e a tela diz isso.
+// A câmera enquadra o móvel inteiro ao abrir (antes começava perto demais
+// e o módulo ficava cortado). Módulo que excede a parede fica em vermelho.
 
 function rotuloSprite(texto: string, sub: string): THREE.Sprite {
   const cv = document.createElement("canvas");
@@ -48,21 +56,60 @@ function rotuloSprite(texto: string, sub: string): THREE.Sprite {
   return sp;
 }
 
-export default function Visualizacao3D({ parts, paredes }: { parts: VisPart[]; paredes: Record<string, number> }) {
+// Materiais de um painel: textura de madeira nas faces grandes (eixo
+// fino) e cor sólida da fita de borda nas faces estreitas.
+function materiaisPainel(
+  painel: Painel3D, excedeParede: boolean,
+  texturas: Map<string, THREE.CanvasTexture>, descartaveis: { dispose(): void }[],
+): THREE.Material[] {
+  if (excedeParede) {
+    const mat = new THREE.MeshStandardMaterial({ color: "#b3392b", roughness: 0.65, metalness: 0.05 });
+    descartaveis.push(mat);
+    return [mat, mat, mat, mat, mat, mat];
+  }
+  const paleta = paletaDeMaterial(painel.material);
+  const chave = painel.material ?? "";
+  let tex = texturas.get(chave);
+  if (!tex) {
+    tex = criarTexturaMadeira(paleta, seedDoNome(chave || painel.nome));
+    texturas.set(chave, tex);
+    descartaveis.push(tex);
+  }
+  // A textura se repete conforme o tamanho do painel, para o veio não
+  // esticar num painel grande nem sumir num pequeno.
+  const rep = tex.clone();
+  rep.repeat.set(Math.min(4, Math.max(1, Math.round(Math.max(painel.w, painel.h)))), Math.min(4, Math.max(1, Math.round(Math.max(painel.w, painel.h)))));
+  rep.needsUpdate = true;
+  const madeira = new THREE.MeshStandardMaterial({ map: rep, roughness: paleta.rugosidade, metalness: 0.02 });
+  const fita = new THREE.MeshStandardMaterial({ color: paleta.fita, roughness: 0.7, metalness: 0.02 });
+  descartaveis.push(madeira, fita, rep);
+  // Ordem do BoxGeometry: [+x, -x, +y, -y, +z, -z].
+  const grande = madeira, borda = fita;
+  if (painel.eixoFino === "x") return [grande, grande, borda, borda, borda, borda];
+  if (painel.eixoFino === "y") return [borda, borda, grande, grande, borda, borda];
+  return [borda, borda, borda, borda, grande, grande];
+}
+
+export default function Visualizacao3D({ parts, paredes, hardware }: { parts: VisPart[]; paredes: Record<string, number>; hardware?: FerragemArquivo[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const [erro, setErro] = useState("");
-  const cenas = useMemo(() => cena3D(parts, paredes), [parts, paredes]);
-  const totalCaixas = cenas.reduce((s, c) => s + c.caixas.length, 0);
-  const semDesenho = cenas.flatMap(c => c.semDesenho);
+  const montagem = useMemo(() => montarMoveis(parts, paredes, hardware), [parts, paredes, hardware]);
+  const totalModulos = montagem.reduce((s, c) => s + c.modulos.length, 0);
+  const semDesenho = montagem.flatMap(c => c.semDesenho);
+  const totalPecas = useMemo(() => resumoPecas(parts), [parts]);
+  // Ferragens do arquivo que não são puxador (dobradiças, corrediças…):
+  // não viram geometria, mas a legenda mostra.
+  const outrasFerragens = (hardware ?? []).filter(h => !/puxador/i.test(h.name));
 
   useEffect(() => {
     const el = ref.current;
-    if (!el || !totalCaixas) return;
+    if (!el || !totalModulos) return;
     let renderer: THREE.WebGLRenderer | null = null;
     let raf = 0;
     let ro: ResizeObserver | null = null;
     let controls: OrbitControls | null = null;
     const descartaveis: { dispose(): void }[] = [];
+    const texturas = new Map<string, THREE.CanvasTexture>();
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true });
     } catch {
@@ -100,46 +147,75 @@ export default function Visualizacao3D({ parts, paredes }: { parts: VisPart[]; p
 
     const grupo = new THREE.Group();
     scene.add(grupo);
-    let minX = Infinity, maxX = -Infinity, maxH = 0;
-    for (const cena of cenas) {
-      for (const cx of cena.caixas) {
-        const geo = new THREE.BoxGeometry(cx.w, cx.h, cx.d);
-        const mat = new THREE.MeshStandardMaterial({ color: cx.cor, roughness: 0.65, metalness: 0.05 });
-        const box = new THREE.Mesh(geo, mat);
-        box.position.set(cx.x, cx.y, cx.z);
-        box.castShadow = true;
-        box.receiveShadow = true;
-        grupo.add(box);
-        const arestas = new THREE.LineSegments(
-          new THREE.EdgesGeometry(geo),
-          new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.45 })
-        );
-        arestas.position.copy(box.position);
-        grupo.add(arestas);
-        const rotulo = rotuloSprite(cx.nome, `${fmtM(cx.larguraMm)} × ${fmtM(cx.alturaMm)} · ${cx.pecas} ${cx.pecas === 1 ? "peça" : "peças"}`);
-        rotulo.position.set(cx.x, cx.h + 0.28, cx.d / 2 + 0.02);
+    // Material do puxador (metal): um só para todos.
+    const metal = new THREE.MeshStandardMaterial({ color: 0xc8c9cc, roughness: 0.35, metalness: 0.85 });
+    descartaveis.push(metal);
+    let minX = Infinity, maxX = -Infinity, maxH = 0, maxD = 0.6;
+    for (const cena of montagem) {
+      for (const mod of cena.modulos) {
+        for (const pn of mod.paineis) {
+          const geo = new THREE.BoxGeometry(pn.w, pn.h, pn.d);
+          const box = new THREE.Mesh(geo, materiaisPainel(pn, mod.excedeParede, texturas, descartaveis));
+          box.position.set(pn.x, pn.y, pn.z);
+          box.castShadow = true;
+          box.receiveShadow = true;
+          grupo.add(box);
+          const arestas = new THREE.LineSegments(
+            new THREE.EdgesGeometry(geo),
+            new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.25 })
+          );
+          arestas.position.copy(box.position);
+          grupo.add(arestas);
+          descartaveis.push(geo, arestas.geometry, arestas.material);
+          minX = Math.min(minX, pn.x - pn.w / 2);
+          maxX = Math.max(maxX, pn.x + pn.w / 2);
+          maxH = Math.max(maxH, pn.y + pn.h / 2);
+          maxD = Math.max(maxD, pn.d);
+        }
+        // Puxadores: barra + dois pés até a frente do painel.
+        for (const px of mod.puxadores) {
+          const comp = px.comprimentoMm / 1000;
+          const barra = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, comp, 12), metal);
+          if (px.orientacao === "horizontal") barra.rotation.z = Math.PI / 2;
+          barra.position.set(px.x, px.y, px.z);
+          barra.castShadow = true;
+          grupo.add(barra);
+          descartaveis.push(barra.geometry);
+          for (const s of [-1, 1]) {
+            const pe = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.022, 8), metal);
+            pe.rotation.x = Math.PI / 2;
+            const ao = px.orientacao === "horizontal" ? { x: px.x + s * (comp / 2 - 0.01), y: px.y } : { x: px.x, y: px.y + s * (comp / 2 - 0.01) };
+            pe.position.set(ao.x, ao.y, px.z - 0.011);
+            grupo.add(pe);
+            descartaveis.push(pe.geometry);
+          }
+        }
+        const rotulo = rotuloSprite(mod.nome, `${fmtM(mod.larguraExternaMm)} × ${fmtM(mod.alturaMm)} · ${mod.tipos} tipos · ${mod.pecas} peças`);
+        const xCentro = mod.paineis.length ? mod.paineis.reduce((s, p) => s + p.x, 0) / mod.paineis.length : 0;
+        rotulo.position.set(xCentro, mod.alturaMm / 1000 + 0.28, mod.profundidadeMm / 1000 / 2 + 0.02);
         grupo.add(rotulo);
-        descartaveis.push(geo, mat, arestas.geometry, arestas.material, rotulo.material);
-        minX = Math.min(minX, cx.x - cx.w / 2);
-        maxX = Math.max(maxX, cx.x + cx.w / 2);
-        maxH = Math.max(maxH, cx.h);
+        descartaveis.push(rotulo.material);
       }
       // Linha da parede, quando informada: o trecho da parede atrás dos módulos.
-      if (cena.paredeMm != null && cena.paredeMm > 0 && cena.caixas.length) {
+      if (cena.paredeMm != null && cena.paredeMm > 0 && cena.modulos.length) {
         const paredeM = cena.paredeMm / 1000;
-        const x0 = cena.caixas[0].x - cena.caixas[0].w / 2;
+        const x0 = Math.min(...cena.modulos.flatMap(m => m.paineis.map(p => p.x - p.w / 2)));
         const geoParede = new THREE.BoxGeometry(paredeM, 0.03, 0.03);
         const parede = new THREE.Mesh(geoParede, new THREE.MeshStandardMaterial({ color: 0x6b7280 }));
-        parede.position.set(x0 + paredeM / 2, 0.02, -PROFUNDIDADE_ILUSTRATIVA_MM / 1000 / 2 - 0.15);
+        parede.position.set(x0 + paredeM / 2, 0.02, -maxD / 2 - 0.15);
         grupo.add(parede);
         descartaveis.push(geoParede, parede.material as THREE.Material);
       }
     }
-    const centroX = (minX + maxX) / 2;
+    // Enquadramento: a câmera começa com o móvel INTEIRO na tela (antes
+    // começava perto demais e o módulo ficava cortado nas bordas).
     const larguraTotal = Math.max(1, maxX - minX);
-    const alvo = new THREE.Vector3(centroX, Math.max(0.6, maxH / 2), 0);
-    const dist = Math.max(larguraTotal * 1.15, maxH * 1.6, 2.2);
-    camera.position.set(centroX + dist * 0.55, maxH * 0.75 + 1.1, dist * 0.85);
+    const centroX = (minX + maxX) / 2;
+    const aspecto = Math.max(0.5, (el.clientWidth || 800) / (el.clientHeight || 420));
+    const { distancia, alvoY } = enquadrarCamera(larguraTotal, maxH, maxD, 45, aspecto);
+    const alvo = new THREE.Vector3(centroX, alvoY, 0);
+    const dir = new THREE.Vector3(0.55, 0.42, 0.8).normalize();
+    camera.position.copy(alvo).addScaledVector(dir, distancia);
     camera.lookAt(alvo);
 
     controls = new OrbitControls(camera, renderer.domElement);
@@ -179,13 +255,22 @@ export default function Visualizacao3D({ parts, paredes }: { parts: VisPart[]; p
         renderer.domElement.remove();
       }
     };
-  }, [cenas, totalCaixas]);
+  }, [montagem, totalModulos]);
 
-  if (!totalCaixas) return <p className="m">Nenhuma peça importada com medida para desenhar em 3D — confira o arquivo importado.</p>;
+  if (!totalModulos) return <p className="m">Nenhuma peça importada com medida para desenhar em 3D — confira o arquivo importado.</p>;
   if (erro) return <p className="m">{erro}</p>;
   return <div>
     <div ref={ref} style={{ width: "100%", height: 420, borderRadius: 12, overflow: "hidden", background: "#f5f5f7", touchAction: "none" }} aria-label="Visualização 3D do móvel importado" />
-    <p className="m" style={{ marginTop: 8 }}>Arraste para girar · role (ou pinça) para zoom · botão direito para mover. Profundidade ilustrativa ({fmtM(PROFUNDIDADE_ILUSTRATIVA_MM)}) e cores por família de acabamento — o arquivo não informa a profundidade real nem a cor. Módulo que excede a parede fica em vermelho.</p>
+    <p className="m" style={{ marginTop: 8 }}>Arraste para girar · role (ou pinça) para zoom · botão direito para mover. O 3D monta o móvel a partir das peças do arquivo — carcaça, portas com puxadores, prateleiras e fundo. As cores e texturas são aproximações do nome do material: o arquivo traz o nome, não a cor exata. Módulo que excede a parede fica em vermelho.</p>
+    <p className="m">{totalPecas.texto} no arquivo · {totalModulos} {totalModulos === 1 ? "módulo" : "módulos"} desenhados.</p>
+    {outrasFerragens.length > 0 && <p className="m">Ferragens do arquivo: {outrasFerragens.map(f => `${f.qty}× ${f.name}`).join(", ")}.</p>}
+    {montagem.map(cena => cena.modulos.map(mod => (
+      <div key={`${cena.ambiente}-${mod.nome}`} style={{ marginTop: 10 }}>
+        <div className="lbl">{mod.nome} · {cena.ambiente}</div>
+        {mod.notas.map((n, i) => <p key={i} className="m" style={{ margin: "2px 0" }}>· {n}</p>)}
+        {mod.semPosicao.length > 0 && <p className="m" style={{ margin: "2px 0" }}>Sem posição no desenho: {mod.semPosicao.map(s => `${s.nome} (${s.motivo})`).join("; ")}.</p>}
+      </div>
+    )))}
     {semDesenho.length > 0 && <p className="m">Sem medida para desenhar em 3D: {semDesenho.join(", ")}.</p>}
   </div>;
 }

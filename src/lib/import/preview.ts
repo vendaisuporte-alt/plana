@@ -5,13 +5,20 @@
 // recarregar a página, trocar de aba ou o navegador descartar a sessão,
 // ela sumia e o usuário tinha de reenviar e reler o arquivo. Agora a
 // prévia é guardada na sessão (sessionStorage, por projeto) e restaurada
-// ao abrir a aba de importação. O arquivo em si não fica guardado —
-// confirmar exige reenviar o arquivo; a prévia restaurada serve para
-// rever o que foi lido, sem refazer a leitura.
+// ao abrir a aba de importação — junto com o MAPEAMENTO dos materiais e
+// com o caminho do arquivo temporário (ver /api/import, dry): a
+// restauração volta com os preços certos e a confirmação não precisa do
+// arquivo de novo. Antes, a restauração perdia o mapeamento (os materiais
+// cadastrados chegavam depois da prévia) e mostrava "Custo estimado: R$ 0"
+// com os seletores em "Escolher…" — o usuário tinha de reenviar e reler
+// o arquivo para confirmar com o custo correto (teste em produção de
+// 6 dez 2026).
 
 export type PreviaGuardada = {
   fileName: string;
   prev: unknown;
+  /** Mapeamento material do arquivo → material cadastrado ("novo" incluído). */
+  map?: Record<string, string>;
   savedAt: number;
 };
 
@@ -29,9 +36,9 @@ export function previaValida(prev: unknown): prev is { parts: unknown[]; materia
 }
 
 /** Serializa a prévia para guardar (null = não guardar). */
-export function serializarPrevia(fileName: string, prev: unknown): string | null {
+export function serializarPrevia(fileName: string, prev: unknown, map?: Record<string, string>): string | null {
   if (!fileName.trim() || !previaValida(prev)) return null;
-  const raw = JSON.stringify({ fileName, prev, savedAt: Date.now() } satisfies PreviaGuardada);
+  const raw = JSON.stringify({ fileName, prev, map: map && Object.keys(map).length ? map : undefined, savedAt: Date.now() } satisfies PreviaGuardada);
   if (raw.length > MAX_BYTES) return null;
   return raw;
 }
@@ -43,6 +50,7 @@ export function parsePrevia(raw: string | null, projectId?: string): PreviaGuard
     const d = JSON.parse(raw) as PreviaGuardada;
     if (typeof d?.fileName !== "string" || !d.fileName.trim()) return null;
     if (!previaValida(d.prev)) return null;
+    if (d.map !== undefined && (typeof d.map !== "object" || d.map === null || Array.isArray(d.map))) return null;
     if (typeof d.savedAt !== "number" || d.savedAt <= 0) return null;
     void projectId;
     return d;

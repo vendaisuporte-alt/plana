@@ -43,6 +43,16 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var
 .l div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}.l div:last-child{border-bottom:0}
 label.m{display:flex;flex-direction:column;gap:6px;font-weight:500}
 .sc{overflow-x:auto}
+/* Tabela da prévia da importação: cabe em tela estreita (886 px) sem
+   rolagem horizontal — antes, a coluna de material truncava ("MDF BP
+   Branc…") e medidas/quantidade exigiam rolar para o lado. Layout fixo
+   em 3 colunas, com quebra de palavra nas células. */
+.pecas-previa{table-layout:fixed;width:100%}
+.pecas-previa td{overflow-wrap:anywhere}
+@media(max-width:860px){
+ .sc table.pecas-previa{min-width:0}
+ .pecas-previa th,.pecas-previa td{padding:8px 6px}
+}
 table{width:100%;border-collapse:collapse}
 th{font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mut);text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
 td{padding:11px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}

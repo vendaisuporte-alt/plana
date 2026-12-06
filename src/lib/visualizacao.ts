@@ -8,8 +8,12 @@
 //
 // - Elevação 2D: cada módulo é um retângulo com a largura estimada pela
 //   moda das dimensões das peças (a mesma regra dos alertas inteligentes,
-//   `larguraModulo` em src/lib/alertas.ts) e a altura da maior peça do
-//   módulo. Os módulos ficam lado a lado na parede do ambiente.
+//   `larguraModulo` em src/lib/alertas.ts) e a altura da maior lateral do
+//   módulo (a lateral é altura × profundidade — a maior dimensão dela é
+//   a altura). Sem lateral, a maior peça que não seja fundo: o fundo de
+//   um balcão é mais largo que alto (1196 × 716) e a maior dimensão dele
+//   é a largura, não a altura. Os módulos ficam lado a lado na parede
+//   do ambiente.
 // - Blocos 3D: o mesmo módulo desenhado como caixa isométrica. A
 //   profundidade é só visual (o arquivo não informa a profundidade) e a
 //   tela deixa isso claro — nunca é apresentada como medida real.
@@ -27,6 +31,9 @@ export type VisPart = {
   width_mm?: number | null;
   qty?: number | null;
   ambiente?: string | null;
+  /** Descrição da peça no arquivo (ex.: DESCRICAO do XML do Promob) — ajuda a inferir o papel da peça no 3D. */
+  descricao?: string | null;
+  raw?: Record<string, string> | null;
 };
 
 export type VisModulo = {
@@ -34,8 +41,11 @@ export type VisModulo = {
   ambiente: string;
   /** Largura estimada (mm) — moda das dimensões das peças, sem laterais. */
   larguraMm: number;
-  /** Altura (mm) — maior dimensão da maior peça do módulo. */
+  /** Altura (mm) — maior lateral; sem lateral, maior peça que não seja fundo. */
   alturaMm: number;
+  /** Linhas distintas de peças do módulo. */
+  tipos: number;
+  /** Peças do módulo, somando as quantidades. */
   pecas: number;
   materiais: string[];
   semMedida: boolean;
@@ -52,6 +62,25 @@ const rotuloModulo = (m: string | null | undefined) => m?.trim() ? m.trim() : "S
 const rotuloAmb = (a: string | null | undefined) => a?.trim() ? a.trim() : "Cozinha";
 const temMedida = (p: VisPart) => (p.length_mm ?? 0) > 0 && (p.width_mm ?? 0) > 0 && (p.qty ?? 0) > 0;
 const maior = (p: VisPart) => Math.max(p.length_mm ?? 0, p.width_mm ?? 0);
+const ehLateral = (p: VisPart) => /^lateral\b/i.test((p.name ?? "").trim());
+const ehFundo = (p: VisPart) => /fundo|tras|back/i.test(`${p.name ?? ""} ${p.descricao ?? ""}`);
+
+/**
+ * Altura do módulo: a maior lateral (a lateral é altura × profundidade,
+ * então a maior dimensão dela é a altura). Sem lateral, a maior peça que
+ * não seja fundo — o fundo de um balcão é mais largo que alto (1196 ×
+ * 716) e a maior dimensão dele é a largura, não a altura; usar a maior
+ * peça sem esse filtro faria o balcão sair com 1,20 m de altura no
+ * desenho. Sem nada disso, a maior peça.
+ */
+export function alturaModulo(comMedida: VisPart[]): number {
+  if (!comMedida.length) return 0;
+  const laterais = comMedida.filter(ehLateral);
+  if (laterais.length) return Math.max(...laterais.map(maior));
+  const semFundo = comMedida.filter(p => !ehFundo(p));
+  if (semFundo.length) return Math.max(...semFundo.map(maior));
+  return Math.max(...comMedida.map(maior));
+}
 
 /** Agrupa as peças importadas por ambiente e módulo, com as medidas do desenho. */
 export function agruparVisualizacao(parts: VisPart[]): VisAmbiente[] {
@@ -72,7 +101,8 @@ export function agruparVisualizacao(parts: VisPart[]): VisAmbiente[] {
         nome,
         ambiente: amb,
         larguraMm: larguraModulo(comMedida),
-        alturaMm: comMedida.length ? Math.max(...comMedida.map(maior)) : 0,
+        alturaMm: alturaModulo(comMedida),
+        tipos: lista.length,
         pecas: lista.reduce((s, p) => s + (p.qty ?? 0), 0),
         materiais: [...new Set(lista.map(p => p.material).filter((m): m is string => !!m))],
         semMedida: comMedida.length !== lista.length,
@@ -91,7 +121,7 @@ export type RetanguloModulo = {
   nome: string;
   x: number; y: number; w: number; h: number;
   larguraMm: number; alturaMm: number;
-  pecas: number; materiais: string[];
+  tipos: number; pecas: number; materiais: string[];
   semMedida: boolean; excedeParede: boolean;
 };
 
@@ -129,7 +159,7 @@ export function layoutElevacao(amb: VisAmbiente, paredeMm?: number | null): Layo
     const r: RetanguloModulo = {
       nome: m.nome, x, y: height - h, w, h,
       larguraMm: m.larguraMm, alturaMm: m.alturaMm,
-      pecas: m.pecas, materiais: m.materiais,
+      tipos: m.tipos, pecas: m.pecas, materiais: m.materiais,
       semMedida: m.semMedida,
       excedeParede: paredeMm != null && paredeMm > 0 && m.larguraMm > paredeMm,
     };
@@ -193,6 +223,21 @@ export function layoutBlocos(amb: VisAmbiente): LayoutBlocos {
 }
 
 export const fmtM = (mm: number) => `${(mm / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
+
+// ---- Contagem unificada de peças (tipos × unidades) ----
+// A importação conta LINHAS distintas do arquivo (5) e o Projetista conta
+// as UNIDADES somando as quantidades (8) — os dois números divergiam
+// entre as telas no teste em produção de 6 dez 2026. A apresentação é
+// uma só: "5 tipos · 8 peças" quando diferem, "8 peças" quando são iguais
+// (toda linha com quantidade 1).
+export function resumoPecas(parts: { qty?: number | null }[]): { tipos: number; unidades: number; texto: string } {
+  const tipos = parts.length;
+  const unidades = parts.reduce((s, p) => s + (p.qty ?? 0), 0);
+  const texto = unidades === tipos
+    ? `${tipos} ${tipos === 1 ? "peça" : "peças"}`
+    : `${tipos} tipos · ${unidades} peças`;
+  return { tipos, unidades, texto };
+}
 
 // ---- Desenho responsivo (tela estreita) ----
 // O SVG do desenho tinha largura fixa (760 px) dentro de um contêiner com
