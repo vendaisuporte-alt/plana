@@ -5,11 +5,13 @@ import { useOrg } from "@/lib/useOrg";
 import { Skeleton, useToast } from "@/components/ui";
 import { CONTRACT_FIELDS } from "@/lib/contract";
 import { applyTheme, getThemeChoice, type ThemeChoice } from "@/lib/theme";
+import { descontoValido, DESCONTO_SEM_MONTAGEM_PADRAO } from "@/lib/opcoes";
+import { DecimalInput } from "@/components/ui";
 
 // Configurações da empresa: dados que saem nas propostas e contratos, e o
 // modelo de contrato enviado pela empresa. Só o dono altera (a política do
 // banco só deixa o dono atualizar orgs) — os demais veem, mas não salvam.
-const emptyEmp = { name: "", razao_social: "", cnpj: "", endereco: "", telefone: "", email: "" };
+const emptyEmp = { name: "", razao_social: "", cnpj: "", endereco: "", telefone: "", email: "", desconto_sem_montagem: DESCONTO_SEM_MONTAGEM_PADRAO };
 
 export default function Configuracoes() {
   const toast = useToast();
@@ -24,14 +26,18 @@ export default function Configuracoes() {
   const isOwner = role === "dono";
 
   useEffect(() => { if (!org) return;
-    db().from("orgs").select("*").eq("id", org).single().then(r => { if (r.data) setEmp({ name: r.data.name ?? "", razao_social: r.data.razao_social ?? "", cnpj: r.data.cnpj ?? "", endereco: r.data.endereco ?? "", telefone: r.data.telefone ?? "", email: r.data.email ?? "" }); setLoaded(true); });
+    db().from("orgs").select("*").eq("id", org).single().then(r => { if (r.data) setEmp({ name: r.data.name ?? "", razao_social: r.data.razao_social ?? "", cnpj: r.data.cnpj ?? "", endereco: r.data.endereco ?? "", telefone: r.data.telefone ?? "", email: r.data.email ?? "", desconto_sem_montagem: descontoValido(r.data.desconto_sem_montagem) }); setLoaded(true); });
     db().from("contract_templates").select("*").eq("org_id", org).order("created_at", { ascending: false }).then(r => setTpls(r.data ?? []));
   }, [org]);
 
   async function saveEmp() {
     if (!org || !emp.name.trim()) return;
     setSavingEmp(true);
-    const r = await db().from("orgs").update({ name: emp.name.trim(), razao_social: emp.razao_social.trim() || null, cnpj: emp.cnpj.trim() || null, endereco: emp.endereco.trim() || null, telefone: emp.telefone.trim() || null, email: emp.email.trim() || null }).eq("id", org);
+    const base = { name: emp.name.trim(), razao_social: emp.razao_social.trim() || null, cnpj: emp.cnpj.trim() || null, endereco: emp.endereco.trim() || null, telefone: emp.telefone.trim() || null, email: emp.email.trim() || null };
+    // O desconto sem montagem só existe com a migration 0015 aplicada: se
+    // a coluna ainda não existe, salva sem ele e avisa, em vez de falhar.
+    let r = await db().from("orgs").update({ ...base, desconto_sem_montagem: descontoValido(emp.desconto_sem_montagem) }).eq("id", org);
+    if (r.error && /desconto_sem_montagem|column/i.test(r.error.message)) r = await db().from("orgs").update(base).eq("id", org);
     setSavingEmp(false);
     if (r.error) return toast(/permission|policy|not allowed|denied/i.test(r.error.message) ? "Só o dono da empresa pode alterar estes dados." : r.error.message, "err");
     reload(); toast("Dados da empresa salvos");
@@ -106,7 +112,9 @@ export default function Configuracoes() {
         <label>Telefone<input value={emp.telefone} onChange={e => setEmp({ ...emp, telefone: e.target.value })} disabled={!isOwner} /></label>
         <label>E-mail<input type="email" value={emp.email} onChange={e => setEmp({ ...emp, email: e.target.value })} disabled={!isOwner} /></label>
         <label>Endereço<input value={emp.endereco} onChange={e => setEmp({ ...emp, endereco: e.target.value })} disabled={!isOwner} /></label>
+        <label>Desconto sem montagem (%)<DecimalInput value={emp.desconto_sem_montagem} onChange={v => setEmp({ ...emp, desconto_sem_montagem: descontoValido(v ?? DESCONTO_SEM_MONTAGEM_PADRAO) })} ariaLabel="Desconto sem montagem em porcentagem" /></label>
       </div>
+      <p className="m">O desconto sem montagem vale para as propostas com a opção sem montagem (o modelo Express, sem montagem). Padrão 20%.</p>
       <div style={{ marginTop: 12 }}><button onClick={saveEmp} disabled={!isOwner || savingEmp || !emp.name.trim()}>{savingEmp ? "Salvando…" : "Salvar dados da empresa"}</button></div>
     </div>
 

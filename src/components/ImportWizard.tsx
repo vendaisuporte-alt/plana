@@ -8,6 +8,7 @@ import { suggestMatches, normName } from "@/lib/import/match";
 import { computeCost, priceFromCost, avgPrice, type MaterialInfo } from "@/lib/import/cost";
 import { conferirAlertas } from "@/lib/alertas";
 import { AlertasLista } from "./Alertas";
+import { materialEntraNaLista, resumoEscolha } from "@/lib/opcoes";
 
 // Etapa de importação do projeto, em 4 passos claros:
 // 1. subir o arquivo → 2. ver o que o sistema entendeu → 3. conciliar os
@@ -36,6 +37,10 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
   // na tela do Projetista, em designs.data.paredes) e última proposta (teto do custo).
   const [paredes, setParedes] = useState<Record<string, number>>({});
   const [lastQuote, setLastQuote] = useState<number | null>(null);
+  // Escolha do cliente na proposta aceita (opção A/B + com/sem montagem):
+  // a lista de compras traz só os materiais da opção escolhida.
+  const [escolha, setEscolha] = useState<any>(null);
+  const [excluidos, setExcluidos] = useState<string[]>([]);
 
   useEffect(() => {
     db().from("materials").select("id,name,type,unit,thickness_mm").eq("org_id", org).eq("active", true).order("name").then(r => setMats(r.data ?? []));
@@ -44,6 +49,7 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     db().from("material_mappings").select("imported_name,material_id").eq("org_id", org).then(r => setSaved(Object.fromEntries((r.data ?? []).map((x: any) => [x.imported_name, x.material_id]))));
     db().from("designs").select("data").eq("project_id", projectId).maybeSingle().then(r => setParedes(((r.data?.data as { paredes?: Record<string, number> } | null)?.paredes ?? {}) as Record<string, number>));
     db().from("quotes").select("total").eq("project_id", projectId).order("version", { ascending: false }).limit(1).then(r => setLastQuote(r.data?.[0]?.total != null ? Number(r.data[0].total) : null));
+    db().from("quotes").select("data").eq("project_id", projectId).eq("status", "aprovada").order("version", { ascending: false }).limit(1).then(r => { const d = r.data?.[0]?.data; setEscolha(d?.escolha ? { ...d.escolha, opcoes: d.opcoes ?? [] } : null); });
   }, [org]);
 
   const infos: MaterialInfo[] = useMemo(() => mats.map((m: any) => ({
@@ -141,7 +147,19 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
   }
   async function generateShopping() {
     if (!result?.cost) return;
-    const rows = result.cost.groups.filter((g: any) => g.materialId && g.cost > 0).map((g: any) => ({
+    // A escolha do cliente alimenta a lista de compras: quando a proposta
+    // aceita tem uma opção escolhida, as chapas de outra família de
+    // acabamento ficam fora da lista (e a tela diz quais ficaram fora).
+    // Sem escolha registrada, a lista é a de antes, sem filtro.
+    const roomsEscolhidos = escolha ? ((escolha.opcoes as any[] ?? []).find((o: any) => o.id === escolha.opcao)?.rooms ?? []) : [];
+    const fora: string[] = [];
+    const groups = result.cost.groups.filter((g: any) => {
+      if (!escolha || !roomsEscolhidos.length) return true;
+      const r = materialEntraNaLista(g.materialName, g.type, roomsEscolhidos);
+      if (!r.entra) fora.push(`${g.materialName} (${r.motivo})`);
+      return r.entra;
+    });
+    const rows = groups.filter((g: any) => g.materialId && g.cost > 0).map((g: any) => ({
       org_id: org, project_id: projectId, import_id: result.import_id, item: g.materialName,
       supplier_id: sups.find(s => s.name === g.supplierName)?.id ?? null,
       qtd: g.type === "chapa" ? g.sheets : g.qty, unidade: g.type === "chapa" ? "chapa" : "un",
@@ -150,7 +168,8 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     if (!rows.length) return toast("Nada para comprar: nenhum material com preço.", "err");
     const r = await db().from("purchase_orders").insert(rows);
     if (r.error) return toast(r.error.message, "err");
-    setShopDone(true); toast(`${rows.length} item(ns) criados na lista de compras`);
+    setExcluidos(fora); setShopDone(true);
+    toast(`${rows.length} item(ns) criados na lista de compras${fora.length ? ` · ${fora.length} fora da opção escolhida` : ""}`);
   }
 
   return <div>
@@ -225,6 +244,8 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
         <button disabled={quoteDone} onClick={generateQuote}>{quoteDone ? "Proposta gerada ✓" : "Gerar proposta a partir da importação"}</button>{" "}
         <button className="s" disabled={shopDone} onClick={generateShopping}>{shopDone ? "Lista de compras criada ✓" : "Criar lista de compras"}</button>
       </p>
+      {escolha && <p className="m">Proposta aceita: <b>{resumoEscolha(escolha, escolha.opcoes)}</b> — a lista de compras traz só os materiais dessa opção.</p>}
+      {excluidos.length > 0 && <p className="m">Fora da lista (outra opção): {excluidos.join(", ")}.</p>}
     </div>}
   </div>;
 }

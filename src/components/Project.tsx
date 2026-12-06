@@ -7,6 +7,7 @@ import { OrcadoReal } from "./OrcadoReal";
 import { Room, Table, Params, DEFAULT_TABLE, DEFAULT_PARAMS, calc, brl, STAGES } from "@/lib/pricing";
 import { round2 } from "@/lib/gestao";
 import { statusProposta } from "@/lib/proposta";
+import { calcularOpcao, resumoEscolha, descontoValido, DESCONTO_SEM_MONTAGEM_PADRAO, type OpcaoOrcamento } from "@/lib/opcoes";
 import { useToast, DecimalInput } from "./ui";
 import ImportWizard from "./ImportWizard";
 
@@ -33,6 +34,26 @@ const NEXT: Record<string, { t: string; d: string; tab: string; cta: string }> =
   posvenda: { t: "Agendar a revisão de pós-venda", d: "Garantia, satisfação e pedido de indicação.", tab: "financeiro", cta: "Ver o financeiro" },
 };
 
+// Tabela de ambientes de uma opção do orçamento (A ou B): os mesmos
+// campos do orçamento por metro linear, com o preço da linha calculado.
+function TabelaAmbientes({ rooms, setRooms, t, pr }: { rooms: Room[]; setRooms: (r: Room[]) => void; t: Table; pr: Params }) {
+  const c = calc(rooms, t, pr);
+  const upd = (i: number, k: keyof Room, v: any) => setRooms(rooms.map((r, j) => j === i ? { ...r, [k]: v } : r));
+  return <div>
+    <div className="sc"><table><tbody>
+      <tr><th>Ambiente</th><th>Metros lineares</th><th>Acabamento</th><th>Ferragem premium</th><th>LED</th><th>Gavetas</th><th>Preço</th></tr>
+      {rooms.map((r, i) => <tr key={i}>
+        <td><input value={r.n} onChange={e => upd(i, "n", e.target.value)} /></td>
+        <td><DecimalInput value={r.ml} onChange={v => upd(i, "ml", v ?? 0)} ariaLabel="Metros lineares" /></td>
+        <td><select value={r.ac} onChange={e => upd(i, "ac", e.target.value)}>{Object.keys(t.ac).map(k => <option key={k}>{k}</option>)}</select></td>
+        <td><input type="checkbox" checked={r.fp} onChange={e => upd(i, "fp", e.target.checked)} /></td>
+        <td><input type="checkbox" checked={r.led} onChange={e => upd(i, "led", e.target.checked)} /></td>
+        <td><DecimalInput value={r.gav} onChange={v => upd(i, "gav", v ?? 0)} ariaLabel="Gavetas" /></td>
+        <td>{c ? brl(c.rows[i].price) : "-"}</td></tr>)}</tbody></table></div>
+    <p><button className="s" onClick={() => setRooms([...rooms, { n: "Novo ambiente", ml: 2, ac: Object.keys(t.ac)[0], fp: false, led: false, gav: 0 }])}>Adicionar ambiente</button></p>
+  </div>;
+}
+
 export default function Project({ org, p, onSaved }: { org: string; p: any; onSaved: () => void }) {
   const toast = useToast();
   const [tab, setTab] = useState(TAB_POR_ETAPA[p.stage ?? "lead"] ?? "visao");
@@ -41,6 +62,12 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
   const [t, setT] = useState<Table>(DEFAULT_TABLE); const [tid, setTid] = useState<string>(); const [pr, setPr] = useState<Params>(DEFAULT_PARAMS);
   const [link, setLink] = useState("");
   const [quote, setQuote] = useState<any>(null);
+  // Opção A/B e com/sem montagem: a opção A é o orçamento atual; a B é
+  // opcional (null = não oferecida). O desconto sem montagem vem da
+  // empresa (padrão 20%) e pode ser ajustado por proposta.
+  const [nomeA, setNomeA] = useState("Opção A"); const [montA, setMontA] = useState(true);
+  const [roomsB, setRoomsB] = useState<Room[] | null>(null); const [nomeB, setNomeB] = useState("Opção B"); const [montB, setMontB] = useState(true);
+  const [desc, setDesc] = useState(DESCONTO_SEM_MONTAGEM_PADRAO);
   // Última proposta do projeto, com o status de abertura/aceite. Sem a
   // migration 0014 as colunas viewed_at/view_count não existem: a consulta
   // com elas falha e cai para a consulta antiga (viewsTracked: false) — a
@@ -52,24 +79,44 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
     if (q.error) { tracked = false; q = await db().from("quotes").select("data,share_token,status,total,version,created_at").eq("project_id", p.id).order("version", { ascending: false }).limit(1); }
     const row = q.data?.[0] ?? null;
     setQuote(row ? { ...row, viewsTracked: tracked } : null);
-    if (row) { const d = row.data; setRooms(d.rooms); setPr(d.params); setLink(`${location.origin}/p/${row.share_token}`); }
+    if (row) {
+      const d = row.data;
+      // A última proposta carrega as opções: restaura A e B (nome, ambientes,
+      // montagem) e o desconto, para gerar uma nova versão a partir delas.
+      // Proposta antiga (sem opcoes) restaura só os ambientes e parâmetros.
+      const op = (d.opcoes ?? []) as any[];
+      setRooms(op[0]?.rooms ?? d.rooms); setPr(d.params);
+      setNomeA(op[0]?.nome ?? "Opção A"); setMontA(op[0]?.comMontagem ?? true);
+      setRoomsB(op[1] ? op[1].rooms : null); setNomeB(op[1]?.nome ?? "Opção B"); setMontB(op[1]?.comMontagem ?? true);
+      setDesc(descontoValido(d.descontoSemMontagem));
+      setLink(`${location.origin}/p/${row.share_token}`);
+    }
   };
   const loadTl = async () => setTl((await db().from("timeline_events").select("*").eq("project_id", p.id).order("created_at", { ascending: false })).data ?? []);
   const ev = (kind: string, title: string) => db().from("timeline_events").insert({ org_id: org, project_id: p.id, kind, title });
   useEffect(() => { loadTl(); (async () => {
     const a = await db().from("price_tables").select("id,data").eq("org_id", org).eq("active", true).limit(1); if (a.data?.[0]) { setT(a.data[0].data); setTid(a.data[0].id); }
+    // Desconto padrão sem montagem, configurado na empresa. Sem a migration
+    // 0015 a coluna não existe e a consulta falha — fica o padrão 20%.
+    const d = await db().from("orgs").select("desconto_sem_montagem").eq("id", org).single();
+    if (!d.error && d.data?.desconto_sem_montagem != null) setDesc(descontoValido(Number(d.data.desconto_sem_montagem)));
     loadQuote();
   })(); }, [p.id]);
 
-  const c = calc(rooms, t, pr);
-  const upd = (i: number, k: keyof Room, v: any) => setRooms(rooms.map((r, j) => j === i ? { ...r, [k]: v } : r));
+  // Preços das opções (A sempre; B quando oferecida), com e sem montagem.
+  const calcA = calcularOpcao({ id: "A", nome: nomeA.trim() || "Opção A", rooms, params: pr, comMontagem: montA, descontoSemMontagem: desc }, t);
+  const calcB = roomsB ? calcularOpcao({ id: "B", nome: nomeB.trim() || "Opção B", rooms: roomsB, params: pr, comMontagem: montB, descontoSemMontagem: desc }, t) : null;
   async function saveQuote() {
-    if (!c) return toast("Os percentuais somam mais de 95%.", "err");
+    if (!calcA || (roomsB && !calcB)) return toast("Os percentuais somam mais de 95%.", "err");
+    const opcoes = [calcA, ...(calcB ? [calcB] : [])];
     const v = (await db().from("quotes").select("version").eq("project_id", p.id).order("version", { ascending: false }).limit(1)).data?.[0]?.version ?? 0;
-    const r = await db().from("quotes").insert({ org_id: org, project_id: p.id, version: v + 1, status: "enviada", total: round2(c.price), margin_pct: pr.mg, data: { rooms, params: pr, rows: c.rows } }).select("share_token").single();
+    // Campos legados (rooms/params/rows) espelham a opção A, para o código
+    // antigo (página pública sem opções, orçado × real) continuar igual.
+    // O total da proposta é o preço vigente da opção A.
+    const r = await db().from("quotes").insert({ org_id: org, project_id: p.id, version: v + 1, status: "enviada", total: round2(calcA.preco), margin_pct: pr.mg, data: { rooms, params: pr, rows: calcA.rows, opcoes, descontoSemMontagem: desc } }).select("share_token").single();
     if (r.error) return toast(r.error.message, "err");
-    setLink(`${location.origin}/p/${r.data.share_token}`); await db().from("projects").update({ value: round2(c.price) }).eq("id", p.id);
-    loadQuote(); await ev("orcamento", `Proposta v${v + 1} gerada: ${brl(c.price)}`); loadTl(); onSaved(); toast(`Proposta v${v + 1} gerada: ${brl(c.price)}`);
+    setLink(`${location.origin}/p/${r.data.share_token}`); await db().from("projects").update({ value: round2(calcA.preco) }).eq("id", p.id);
+    loadQuote(); await ev("orcamento", `Proposta v${v + 1} gerada: ${brl(calcA.preco)}${calcB ? ` (${calcA.nome} / ${calcB.nome})` : ""}`); loadTl(); onSaved(); toast(`Proposta v${v + 1} gerada: ${brl(calcA.preco)}`);
   }
   async function saveTable() { const r = tid ? await db().from("price_tables").update({ data: t }).eq("id", tid) : await db().from("price_tables").insert({ org_id: org, name: "Padrão", data: t }); toast(r.error ? r.error.message : "Tabela salva", r.error ? "err" : "ok"); }
   // Os campos numéricos usam DecimalInput (texto enquanto se digita,
@@ -100,22 +147,30 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
 
     {tab === "orcamento" && <div className="card">
       <p><a href={`/app/projetista?project=${p.id}`}>Calculadora de custos e importação do projeto</a></p>
-      <h3>Orçamento por metro linear</h3><div className="sc"><table><tbody>
-        <tr><th>Ambiente</th><th>Metros lineares</th><th>Acabamento</th><th>Ferragem premium</th><th>LED</th><th>Gavetas</th><th>Preço</th></tr>
-        {rooms.map((r, i) => <tr key={i}>
-          <td><input value={r.n} onChange={e => upd(i, "n", e.target.value)} /></td>
-          <td><DecimalInput value={r.ml} onChange={v => upd(i, "ml", v ?? 0)} ariaLabel="Metros lineares" /></td>
-          <td><select value={r.ac} onChange={e => upd(i, "ac", e.target.value)}>{Object.keys(t.ac).map(k => <option key={k}>{k}</option>)}</select></td>
-          <td><input type="checkbox" checked={r.fp} onChange={e => upd(i, "fp", e.target.checked)} /></td>
-          <td><input type="checkbox" checked={r.led} onChange={e => upd(i, "led", e.target.checked)} /></td>
-          <td><DecimalInput value={r.gav} onChange={v => upd(i, "gav", v ?? 0)} ariaLabel="Gavetas" /></td>
-          <td>{c ? brl(c.rows[i].price) : "-"}</td></tr>)}</tbody></table></div>
-      <p><button className="s" onClick={() => setRooms([...rooms, { n: "Novo ambiente", ml: 2, ac: Object.keys(t.ac)[0], fp: false, led: false, gav: 0 }])}>Adicionar ambiente</button></p>
+      <h3>Orçamento por metro linear</h3>
+      <div className="g" style={{ gridTemplateColumns: "1fr auto auto" }}>
+        <label className="m">Nome da opção A<input value={nomeA} onChange={e => setNomeA(e.target.value)} placeholder="Opção A" /></label>
+        <label className="m">Inclui montagem<input type="checkbox" checked={montA} onChange={e => setMontA(e.target.checked)} /></label>
+        <label className="m">Desconto sem montagem (%)<DecimalInput value={desc} onChange={v => setDesc(descontoValido(v ?? DESCONTO_SEM_MONTAGEM_PADRAO))} ariaLabel="Desconto sem montagem em porcentagem" /></label>
+      </div>
+      <TabelaAmbientes rooms={rooms} setRooms={setRooms} t={t} pr={pr} />
+      {calcA && <p><b>{calcA.nome}: {brl(calcA.precoComMontagem)} com montagem</b> <span className="m">· {brl(calcA.precoSemMontagem)} sem montagem (−{calcA.descontoSemMontagem}%) · custo {brl(calcA.custo)}, {calcA.rows.reduce((s, r) => s + r.ml, 0).toFixed(1)} m</span></p>}
+      {roomsB ? <div>
+        <h3 style={{ marginTop: 16 }}>Opção B</h3>
+        <div className="g" style={{ gridTemplateColumns: "1fr auto auto" }}>
+          <label className="m">Nome da opção B<input value={nomeB} onChange={e => setNomeB(e.target.value)} placeholder="Opção B" /></label>
+          <label className="m">Inclui montagem<input type="checkbox" checked={montB} onChange={e => setMontB(e.target.checked)} /></label>
+          <button className="s" onClick={() => setRoomsB(null)}>Remover opção B</button>
+        </div>
+        <TabelaAmbientes rooms={roomsB} setRooms={setRoomsB} t={t} pr={pr} />
+        {calcB && <p><b>{calcB.nome}: {brl(calcB.precoComMontagem)} com montagem</b> <span className="m">· {brl(calcB.precoSemMontagem)} sem montagem (−{calcB.descontoSemMontagem}%) · custo {brl(calcB.custo)}</span></p>}
+      </div> : <p><button className="s" onClick={() => setRoomsB(rooms.map(r => ({ ...r })))}>Adicionar opção B</button> <span className="m">O cliente escolhe entre as duas na proposta — por exemplo, acabamento A ou B.</span></p>}
+      <p className="m">Sem montagem, o desconto é comercial sobre o preço final; o custo não muda, porque fábrica e montagem compartilham o mesmo valor por metro na tabela. O desconto padrão da empresa está em Configurações › Empresa.</p>
       <div className="g">{([["mg", "Margem %"], ["rt", "RT arquiteto %"], ["im", "Impostos %"], ["vd", "Vendedor %"], ["dias", "Prazo (dias úteis)"]] as const).map(([k, l]) =>
         <label key={k} className="m">{l}<DecimalInput value={pr[k]} onChange={v => setPr({ ...pr, [k]: v ?? 0 })} ariaLabel={l} /></label>)}</div>
-      {c && <p><b>Preço final: {brl(c.price)}</b> <span className="m">custo {brl(c.cost)}, margem {brl(c.margem)}, {c.ml.toFixed(1)} m, {brl(c.price / (c.ml || 1))}/m</span></p>}
       <button onClick={saveQuote}>Gerar proposta com link</button> {link && <span className="m"> <a href={link} target="_blank">{link}</a></span>}
       {quote && <p className="m" style={{ marginTop: 6 }}>Proposta v{quote.version} · {brl(Number(quote.total))} · {statusProposta(quote).texto} <button className="s" onClick={loadQuote}>Atualizar</button></p>}
+      {quote?.data?.escolha && <p className="m">Escolha do cliente: <b>{resumoEscolha(quote.data.escolha, quote.data.opcoes)}</b>{quote.data.escolha.por ? ` — ${quote.data.escolha.por}` : ""}. A lista de compras segue essa opção.</p>}
       <details style={{ marginTop: 10 }}><summary>Tabela de custos da empresa</summary><div className="g">
         {Object.entries(t.ac).map(([k, v]) => <label key={k} className="m">{k} (R$/m)<DecimalInput value={v} onChange={n => setT({ ...t, ac: { ...t.ac, [k]: n ?? 0 } })} ariaLabel={`${k} em reais por metro`} /></label>)}
         {(["fp", "led", "gav", "mo"] as const).map(k => <label key={k} className="m">{{ fp: "Ferragem premium R$/m", led: "LED R$/m", gav: "Gaveta R$/un", mo: "Fábrica e montagem R$/m" }[k]}<DecimalInput value={t[k]} onChange={n => setT({ ...t, [k]: n ?? 0 })} ariaLabel={{ fp: "Ferragem premium em reais por metro", led: "LED em reais por metro", gav: "Gaveta em reais por unidade", mo: "Fábrica e montagem em reais por metro" }[k]} /></label>)}
