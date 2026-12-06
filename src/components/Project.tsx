@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { db } from "@/lib/browser";
 import { Visita, Aditivos } from "./Extras";
 import { Contrato, Compras, Producao } from "./Gestao";
-import { Rentabilidade } from "./Rent";
+import { OrcadoReal } from "./OrcadoReal";
 import { Room, Table, Params, DEFAULT_TABLE, DEFAULT_PARAMS, calc, brl, STAGES } from "@/lib/pricing";
 import { round2 } from "@/lib/gestao";
 import { statusProposta } from "@/lib/proposta";
@@ -135,6 +135,6 @@ export default function Project({ org, p, onSaved }: { org: string; p: any; onSa
       <div className="card"><Producao org={org} p={p} ev={ev} /></div>
     </div>}
 
-    {tab === "financeiro" && <div className="card"><Rentabilidade org={org} p={p} /></div>}
+    {tab === "financeiro" && <div className="card"><OrcadoReal org={org} p={p} /></div>}
   </div>;
 }
