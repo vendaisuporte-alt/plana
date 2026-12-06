@@ -4,6 +4,11 @@
 export type Source = "promob" | "mobuss" | "sketchup" | "generic";
 export type Unit = "mm" | "cm" | "m" | "in";
 export type Part = { name: string; module?: string; material?: string; thickness_mm?: number; length_mm: number; width_mm: number; qty: number; edges?: string; raw: Record<string, string> };
+// Itens de ferragem do arquivo (puxador, dobradiça, corrediça…): não são
+// painéis — não entram na lista de peças nem no plano de corte. O 3D usa
+// os puxadores (quantidade e presença) e a legenda mostra o resto.
+export type HardwareItem = { name: string; qty: number };
+export const ehFerragem = (nome: string) => /puxador|dobradic|corredic|minifix|cavilha|parafuso|suporte|fecho|trilho|amortecedor/i.test(nome ?? "");
 export const ALIASES: Record<string, string[]> = {
   name: ["descricao", "peca", "nome", "part", "partname", "name", "item", "description"],
   module: ["modulo", "ambiente", "grupo", "group", "room", "tag", "caixa", "conjunto", "assembly", "component"],
@@ -40,21 +45,25 @@ export const num = (s?: string) => {
 
 export function importParts(text: string, o: { unit?: Unit; mapping?: Record<string, string> } = {}) {
   const [head, ...body] = parseCsv(text); const warnings: string[] = [];
-  if (!head) return { parts: [] as Part[], warnings: ["Arquivo vazio"], mapping: {} as Record<string, string> };
+  if (!head) return { parts: [] as Part[], warnings: ["Arquivo vazio"], mapping: {} as Record<string, string>, hardware: [] as HardwareItem[] };
   const idx: Record<string, number> = {};
   for (const f of Object.keys(ALIASES)) {
     const want = o.mapping?.[f] ? [norm(o.mapping[f])] : ALIASES[f];
     for (const a of want) { const i = head.findIndex(h => norm(h) === a); if (i >= 0) { idx[f] = i; break; } }
   }
   for (const f of ["name", "length_mm", "width_mm", "qty"]) if (idx[f] === undefined) warnings.push(`Coluna não reconhecida: ${f}. Envie "mapping" ou ajuste ALIASES.`);
-  const k = FACTOR[o.unit ?? "mm"]; const parts: Part[] = [];
+  const k = FACTOR[o.unit ?? "mm"]; const parts: Part[] = []; const hardware: HardwareItem[] = [];
   body.forEach((r, n) => {
     const g = (f: string) => (idx[f] === undefined ? undefined : r[idx[f]]?.trim());
-    const L = num(g("length_mm")) * k, W = num(g("width_mm")) * k, T = num(g("thickness_mm")) * k;
     const q = idx.qty === undefined ? 1 : Math.round(num(g("qty")));
+    const nomeCsv = g("name") || `Peça ${n + 1}`;
+    // Ferragem (puxador, dobradiça, corrediça…): não é painel — vai para
+    // a lista de ferragens do arquivo, sem aviso de medida faltando.
+    if (ehFerragem(nomeCsv)) { hardware.push({ name: nomeCsv, qty: q > 0 ? q : 1 }); return; }
+    const L = num(g("length_mm")) * k, W = num(g("width_mm")) * k, T = num(g("thickness_mm")) * k;
     if (!(L > 0 && W > 0 && q > 0)) { warnings.push(`Linha ${n + 2} ignorada (medidas ou quantidade inválidas)`); return; }
-    parts.push({ name: g("name") || `Peça ${n + 1}`, module: g("module"), material: g("material"), thickness_mm: isNaN(T) ? undefined : T,
+    parts.push({ name: nomeCsv, module: g("module"), material: g("material"), thickness_mm: isNaN(T) ? undefined : T,
       length_mm: Math.round(L), width_mm: Math.round(W), qty: q, edges: g("edges"), raw: Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])) });
   });
-  return { parts, warnings, mapping: Object.fromEntries(Object.entries(idx).map(([f, i]) => [f, head[i]])) };
+  return { parts, warnings, mapping: Object.fromEntries(Object.entries(idx).map(([f, i]) => [f, head[i]])), hardware };
 }

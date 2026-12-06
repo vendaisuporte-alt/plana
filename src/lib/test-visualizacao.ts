@@ -3,7 +3,7 @@
 // Compilar: npx tsc src/lib/visualizacao.ts src/lib/alertas.ts src/lib/import/xml.ts src/lib/import/index.ts src/lib/import/match.ts --outDir /tmp/vis-teste --module commonjs --target es2020
 // Rodar: node /tmp/vis-teste/test-visualizacao.js /caminho/do/xml-teste-alertas.xml
 import * as fs from "fs";
-import { agruparVisualizacao, layoutElevacao, layoutBlocos } from "./visualizacao";
+import { agruparVisualizacao, layoutElevacao, layoutBlocos, resumoPecas } from "./visualizacao";
 import { parsePromobXml } from "./import/xml";
 import { importParts } from "./import";
 
@@ -28,10 +28,19 @@ const mod2 = amb[0]?.modulos.find(m => m.nome === "Modulo 2");
 check("Modulo 1: largura 2600 (moda, igual ao alerta de produção)", mod1?.larguraMm === 2600, mod1?.larguraMm);
 check("Modulo 1: altura 2600 (maior peça)", mod1?.alturaMm === 2600, mod1?.alturaMm);
 check("Modulo 1: 6 peças (2+3+1)", mod1?.pecas === 6, mod1?.pecas);
+check("Modulo 1: 3 tipos de peça", mod1?.tipos === 3, mod1?.tipos);
 check("Modulo 2: largura 600", mod2?.larguraMm === 600, mod2?.larguraMm);
 check("Modulo 2: altura 2900 (painel)", mod2?.alturaMm === 2900, mod2?.alturaMm);
 check("Modulo 2: 2 peças", mod2?.pecas === 2, mod2?.pecas);
+check("Modulo 2: 2 tipos de peça", mod2?.tipos === 2, mod2?.tipos);
 check("total dos módulos: 3200 mm (3,20 m, igual ao alerta)", amb[0]?.totalMm === 3200, amb[0]?.totalMm);
+// Contagem unificada: a importação contava linhas distintas (5) e o
+// Projetista contava quantidades (8) — agora as duas telas mostram
+// "5 tipos · 8 peças".
+const resumo = resumoPecas(parsed.parts);
+check("resumo: 5 tipos · 8 peças", resumo.tipos === 5 && resumo.unidades === 8 && resumo.texto === "5 tipos · 8 peças", resumo);
+check("resumo: tipos iguais às unidades mostra um número só", resumoPecas([{ qty: 1 }, { qty: 1 }]).texto === "2 peças");
+check("resumo: sem peças mostra zero", resumoPecas([]).texto === "0 peças");
 
 // 2 · Elevação 2D com parede de 2,40 m (a mesma do teste em produção).
 const elev = layoutElevacao(amb[0], 2400);

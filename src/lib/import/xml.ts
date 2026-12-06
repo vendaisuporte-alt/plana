@@ -4,7 +4,8 @@
 // tolerante: monta uma árvore genérica e extrai as peças por heurística
 // (nomes de campos conhecidos + dimensões de corte), devolvendo avisos
 // para tudo que não conseguiu entender, em vez de inventar valores.
-import type { Part } from "./index";
+import type { Part, HardwareItem } from "./index";
+import { ehFerragem } from "./index";
 
 type XmlNode = { tag: string; attrs: Record<string, string>; text: string; kids: XmlNode[] };
 
@@ -66,7 +67,7 @@ const MOD_KEYS = ["id_modulo", "modulo", "ambiente", "room"];
 
 // Dimensões do ambiente ($W$/$H$/$D$ em Banco_Dados) não são medidas da peça:
 // só valem as medidas de corte (OTIMIZACAO_CORTE) ou comprimento/largura.
-export function parsePromobXml(text: string): { parts: Part[]; warnings: string[] } {
+export function parsePromobXml(text: string): { parts: Part[]; warnings: string[]; hardware: HardwareItem[] } {
   const root = parseXml(text); const all: XmlNode[] = []; walk(root, all);
   const warnings: string[] = [];
   const ownHas = (n: XmlNode, names: string[]) => {
@@ -85,10 +86,16 @@ export function parsePromobXml(text: string): { parts: Part[]; warnings: string[
     return ownHas(n, ["item_base"]) || (ownHas(n, ["altura_corte", "largura_corte"]) && ownHas(n, NAME_KEYS));
   };
   const parts: Part[] = [];
+  const hardware: HardwareItem[] = [];
   all.filter(isItem).forEach((n, i) => {
+    const q = Math.round(num(find(n, QTY_KEYS))) || 1;
+    const nome = find(n, NAME_KEYS) || `Peça ${i + 1}`;
+    // Ferragem (puxador, dobradiça, corrediça…): não é painel — vai para
+    // a lista de ferragens do arquivo, sem aviso de medida faltando (a
+    // ferragem não tem medida de corte).
+    if (ehFerragem(`${nome} ${find(n, ["descricao"]) ?? ""}`)) { hardware.push({ name: find(n, ["descricao"]) ?? nome, qty: q }); return; }
     const L = num(find(n, LEN_KEYS)), W = num(find(n, WID_KEYS));
     const len = Math.max(L, W), wid = Math.min(L, W);
-    const q = Math.round(num(find(n, QTY_KEYS))) || 1;
     if (!(len > 0 && wid > 0)) { warnings.push(`Item ${i + 1} ignorado (sem medidas de corte reconhecíveis)`); return; }
     const bordas = ["borda_frontal", "borda_esq", "borda_traseira", "borda_dir", "borda"]
       .map(k => find(n, [k])).filter(v => v !== undefined && num(v) > 0).length;
@@ -97,7 +104,7 @@ export function parsePromobXml(text: string): { parts: Part[]; warnings: string[
     for (const [k, v] of Object.entries(n.attrs)) raw[k] = v;
     for (const k of n.kids) if (k.text) raw[k.tag] = k.text;
     parts.push({
-      name: find(n, NAME_KEYS) || `Peça ${i + 1}`,
+      name: nome,
       module: find(n, MOD_KEYS),
       material: find(n, MAT_KEYS),
       thickness_mm: isNaN(t) ? undefined : t,
@@ -106,7 +113,7 @@ export function parsePromobXml(text: string): { parts: Part[]; warnings: string[
     });
   });
   if (!parts.length) warnings.push("Nenhuma peça reconhecida neste XML. Confira se é o Arquivo XML do orçamento do Promob (Orçamento → Enviar Para → Arquivo XML).");
-  return { parts, warnings };
+  return { parts, warnings, hardware };
 }
 
 // Detecta o que o arquivo é antes de tentar ler: XML do Promob, CSV de

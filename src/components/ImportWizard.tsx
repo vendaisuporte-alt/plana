@@ -11,6 +11,7 @@ import { AlertasLista } from "./Alertas";
 import { filtrarListaCompras, resumoEscolha } from "@/lib/opcoes";
 import { avisoSubstituicao } from "@/lib/import/substituicao";
 import { chavePrevia, serializarPrevia, parsePrevia } from "@/lib/import/preview";
+import { resumoPecas } from "@/lib/visualizacao";
 
 // Etapa de importação do projeto, em 4 passos claros:
 // 1. subir o arquivo → 2. ver o que o sistema entendeu → 3. conciliar os
@@ -21,6 +22,9 @@ import { chavePrevia, serializarPrevia, parsePrevia } from "@/lib/import/preview
 type Prev = {
   kind: string; source: string; parts: any[]; materials: { name: string; thicknessMm?: number }[];
   warnings: string[]; sheets: number; utilization: number; oversize: string[];
+  hardware?: { name: string; qty: number }[];
+  /** Caminho do arquivo temporário no bucket (prévia dry) — confirmar sem reenviar o arquivo. */
+  arquivoTemporario?: string | null;
 };
 
 export default function ImportWizard({ org, projectId }: { org: string; projectId: string }) {
@@ -46,25 +50,32 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
   // Importação atual do projeto: confirmar uma nova importação SUBSTITUI
   // esta (não soma) — o aviso abaixo mostra o que será trocado. Sem peças
   // importadas, não há nada a substituir e o aviso não aparece.
-  const [atual, setAtual] = useState<{ pecas: number; arquivo: string | null; data: string | null } | null>(null);
+  const [atual, setAtual] = useState<{ tipos: number; unidades: number; arquivo: string | null; data: string | null } | null>(null);
   const [removerArmado, setRemoverArmado] = useState(false);
   // Prévia guardada na sessão: se a página recarregar ou a aba trocar, a
-  // prévia volta — o arquivo em si não fica guardado, então confirmar
-  // exige reenviar o arquivo.
+  // prévia volta — junto com o mapeamento e o arquivo temporário, para
+  // confirmar sem reenviar o arquivo.
   const [prevRestaurada, setPrevRestaurada] = useState<string | null>(null);
+  const [prevFileName, setPrevFileName] = useState<string | null>(null);
 
   const loadAtual = async () => {
-    const n = (await db().from("parts").select("id", { count: "exact", head: true }).eq("project_id", projectId)).count ?? 0;
+    const pr = await db().from("parts").select("qty").eq("project_id", projectId);
+    const tipos = pr.data?.length ?? 0;
+    const unidades = (pr.data ?? []).reduce((s: number, r: any) => s + (Number(r.qty) || 0), 0);
     const imp = (await db().from("imports").select("filename,created_at").eq("project_id", projectId).gt("rows", 0).order("created_at", { ascending: false }).limit(1)).data?.[0] ?? null;
-    setAtual(n > 0 || imp ? { pecas: n, arquivo: imp?.filename ?? null, data: imp?.created_at ?? null } : null);
+    setAtual(tipos > 0 || imp ? { tipos, unidades, arquivo: imp?.filename ?? null, data: imp?.created_at ?? null } : null);
   };
   useEffect(() => {
     loadAtual();
     // Restaura a prévia da sessão (se a página recarregou no meio da
-    // importação). O arquivo não volta — só o que foi lido dele.
+    // importação) — com o mapeamento que o usuário já tinha feito, para o
+    // custo voltar certo sem reenviar o arquivo.
     try {
       const guardada = parsePrevia(sessionStorage.getItem(chavePrevia(projectId)));
-      if (guardada) { setPrev(guardada.prev as Prev); setPrevRestaurada(guardada.fileName); }
+      if (guardada) {
+        setPrev(guardada.prev as Prev); setPrevRestaurada(guardada.fileName); setPrevFileName(guardada.fileName);
+        if (guardada.map) setMap(guardada.map);
+      }
     } catch { /* sem storage */ }
   }, [org, projectId]);
 
@@ -84,12 +95,35 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
   })), [mats, prices]);
 
   const suggestions = useMemo(() => prev ? suggestMatches(Array.isArray(prev.materials) ? prev.materials : [], mats, saved) : {}, [prev, mats, saved]);
+  // Nova prévia: limpa o resultado e o "novo material" — o mapeamento é
+  // preenchido pelo efeito abaixo, que preenche só o que falta.
   useEffect(() => {
     if (!prev) return;
-    const m: Record<string, string> = {};
-    for (const im of prev.materials ?? []) { const s = suggestions[im.name]; if (s?.materialId) m[im.name] = s.materialId; }
-    setMap(m); setNovo({}); setResult(null); setQuoteDone(false); setShopDone(false);
+    setNovo({}); setResult(null); setQuoteDone(false); setShopDone(false);
   }, [prev]);
+  // Preenche o mapeamento a partir das sugestões (guardadas ou por
+  // similaridade), sem apagar o que o usuário já escolheu: só preenche
+  // entradas ainda indefinidas. Roda também quando os materiais
+  // cadastrados chegam DEPOIS de uma prévia restaurada — antes, o efeito
+  // só rodava quando a prévia mudava, e a restauração ficava com o custo
+  // zerado (R$ 0) até reenviar o arquivo (teste em produção de 6 dez 2026).
+  useEffect(() => {
+    if (!prev) return;
+    setMap(cur => {
+      let mudou = false; const m = { ...cur };
+      for (const im of prev.materials ?? []) {
+        if (m[im.name] === undefined) { const s = suggestions[im.name]; if (s?.materialId) { m[im.name] = s.materialId; mudou = true; } }
+      }
+      return mudou ? m : cur;
+    });
+  }, [prev, suggestions]);
+  // Guarda a prévia na sessão junto com o mapeamento: ao recarregar, a
+  // restauração volta com os preços certos. O arquivo temporário vem
+  // dentro da própria prévia (resposta da rota).
+  useEffect(() => {
+    if (!prev || !prevFileName) return;
+    try { const raw = serializarPrevia(prevFileName, prev, map); if (raw) sessionStorage.setItem(chavePrevia(projectId), raw); } catch { /* sem storage */ }
+  }, [prev, map, prevFileName, projectId]);
 
   const costPreview = useMemo(() => {
     if (!prev || !Array.isArray(prev.parts)) return null;
@@ -111,7 +145,7 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
   }, [prev, costPreview, labor, paredes, lastQuote, mats]);
 
   async function callImport(dry: boolean, extra?: Record<string, string>) {
-    const fd = new FormData(); fd.set("file", file!); fd.set("org_id", org); fd.set("project_id", projectId);
+    const fd = new FormData(); if (file) fd.set("file", file); fd.set("org_id", org); fd.set("project_id", projectId);
     fd.set("source", src); fd.set("unit", unit); if (dry) fd.set("dry", "1");
     for (const [k, v] of Object.entries(extra ?? {})) fd.set(k, v);
     const r = await fetch("/api/import", { method: "POST", headers: { Authorization: `Bearer ${await bearer()}` }, body: fd });
@@ -129,24 +163,24 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
       // A prévia só entra na tela com o formato esperado (peças e materiais
       // como listas). Sem isso, mostra o erro em toast — nunca derruba a página.
       if (!Array.isArray(r.parts) || !Array.isArray(r.materials)) return toast("Não consegui ler a prévia deste arquivo — o formato veio incompleto. Confira se é o XML do Promob ou o CSV do OpenCutList.", "err");
-      setPrev(r); setPrevRestaurada(null);
-      // Guarda a prévia na sessão: se a página recarregar, ela volta.
-      try { const raw = serializarPrevia(file.name, r); if (raw) sessionStorage.setItem(chavePrevia(projectId), raw); } catch { /* sem storage */ }
+      setPrev(r); setPrevRestaurada(null); setPrevFileName(file.name);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Falha ao ler o arquivo: " + String(e), "err");
     } finally { setBusy(false); }
   }
   async function confirm() {
     if (!prev) return;
-    // A prévia pode ter voltado da sessão sem o arquivo (o navegador não
-    // guarda o arquivo): confirmar exige reenviar o arquivo.
-    if (!file) return toast("Reenvie o arquivo para confirmar — a prévia voltou da sessão, mas o arquivo não fica guardado no navegador.", "err");
+    // A prévia pode ter voltado da sessão: o arquivo em si não fica no
+    // navegador, mas a prévia traz o caminho do arquivo temporário no
+    // bucket — confirmar usa esse caminho, sem reenviar o arquivo. Só
+    // pede o arquivo de novo quando nem o temporário existe.
+    if (!file && !prev.arquivoTemporario) return toast("Reenvie o arquivo para confirmar — a prévia voltou da sessão, mas o arquivo não fica guardado no navegador.", "err");
     const missing = (prev.materials ?? []).filter(m => !map[m.name]);
     if (missing.length) return toast(`Falta conciliar: ${missing.map(m => m.name).join(", ")}`, "err");
     setBusy(true);
     const newMaterials = (prev.materials ?? []).filter(m => map[m.name] === "novo").map(m => ({ name: m.name, type: novo[m.name]?.type ?? "chapa", thickness_mm: novo[m.name]?.thickness_mm ? Number(novo[m.name].thickness_mm) : m.thicknessMm ?? null }));
     try {
-      const r = await callImport(false, { mappings: JSON.stringify(map), newMaterials: JSON.stringify(newMaterials) });
+      const r = await callImport(false, { mappings: JSON.stringify(map), newMaterials: JSON.stringify(newMaterials), ...(!file && prev.arquivoTemporario ? { arquivoTemporario: prev.arquivoTemporario } : {}) });
       if (r.error) return toast(r.error, "err");
       setResult(r); loadAtual();
       try { sessionStorage.removeItem(chavePrevia(projectId)); } catch { /* sem storage */ }
@@ -221,31 +255,32 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     {/* Passo 1 — subir o arquivo */}
     <h3>1 · Suba o arquivo do projeto</h3>
     <p className="m">XML do orçamento do Promob (Orçamento → Enviar Para → Arquivo XML) ou CSV da lista de peças do SketchUp (OpenCutList → Export). O arquivo .promob ou .skp é fechado — entra só como anexo, e a tela orienta como exportar o arquivo legível.</p>
-    <div className="g"><input type="file" accept=".xml,.csv,.txt,.promob,.skp,.skb" onChange={e => { setFile(e.target.files?.[0] ?? null); setPrev(null); setResult(null); setPrevRestaurada(null); try { sessionStorage.removeItem(chavePrevia(projectId)); } catch { /* sem storage */ } }} />
+    <div className="g"><input type="file" accept=".xml,.csv,.txt,.promob,.skp,.skb" onChange={e => { setFile(e.target.files?.[0] ?? null); setPrev(null); setResult(null); setPrevRestaurada(null); setPrevFileName(null); try { sessionStorage.removeItem(chavePrevia(projectId)); } catch { /* sem storage */ } }} />
       <select value={src} onChange={e => setSrc(e.target.value)}>{["promob", "mobuss", "sketchup", "generic"].map(s => <option key={s}>{s}</option>)}</select>
       <select value={unit} onChange={e => setUnit(e.target.value)}>{["mm", "cm", "m", "in"].map(s => <option key={s}>{s}</option>)}</select>
       <button disabled={!file || busy} onClick={preview}>{busy ? "Lendo…" : "Ler arquivo"}</button></div>
     {atual && <div style={{ marginTop: 12, border: "1px solid var(--warn, #d97706)", borderRadius: 8, padding: "10px 12px" }}>
-      <p className="m" style={{ margin: 0 }}>⚠ {avisoSubstituicao([{ filename: atual.arquivo, pecas: atual.pecas }])}{atual.data ? ` (importada em ${new Date(atual.data).toLocaleDateString("pt-BR")})` : ""}</p>
+      <p className="m" style={{ margin: 0 }}>⚠ {avisoSubstituicao([{ filename: atual.arquivo, pecas: atual.tipos, unidades: atual.unidades }])}{atual.data ? ` (importada em ${new Date(atual.data).toLocaleDateString("pt-BR")})` : ""}</p>
       <p style={{ margin: "8px 0 0" }}><button className="s" disabled={busy} onClick={removerImportacao}>{removerArmado ? "Clique de novo para confirmar a remoção" : "Remover importação atual"}</button> <span className="m">Remove só as peças e o plano de corte importados — o projeto, o arquivo original e o resto não mudam.</span></p>
     </div>}
 
     {/* Passo 2 — prévia do que foi entendido */}
     {prev && <div>
       <h3 style={{ marginTop: 16 }}>2 · O que o sistema entendeu</h3>
-      {prevRestaurada && <p className="m">Prévia restaurada de “{prevRestaurada}” — a página recarregou no meio da importação. O arquivo não fica guardado no navegador: reenvie o mesmo arquivo para confirmar.</p>}
-      <p><b>{prev.parts.length} peças</b> · {prev.sheets} chapas · aproveitamento {(prev.utilization * 100).toFixed(0)}%
+      {prevRestaurada && <p className="m">Prévia restaurada de “{prevRestaurada}” — o mapeamento e os preços foram preservados. {prev.arquivoTemporario ? "Você pode confirmar sem reenviar o arquivo." : "O arquivo não fica guardado no navegador: reenvie o mesmo arquivo para confirmar."}</p>}
+      <p><b>{resumoPecas(prev.parts).texto}</b> · {prev.sheets} chapas · aproveitamento {(prev.utilization * 100).toFixed(0)}%
         {(prev.oversize ?? []).length ? <span className="m"> · {(prev.oversize ?? []).length} peça(s) maior(es) que a chapa</span> : null}</p>
+      {(prev.hardware ?? []).length > 0 && <p className="m">Ferragens do arquivo: {(prev.hardware ?? []).map(h => `${h.qty}× ${h.name}`).join(", ")} — os puxadores aparecem no 3D e o resto fica na legenda.</p>}
       {(prev.warnings ?? []).map((w, i) => <p key={i} className="m">⚠ {w}</p>)}
       <div style={{ marginTop: 12 }}>
         <div className="lbl">Alertas inteligentes</div>
         <p className="m">Conferência das peças deste arquivo — o alerta diz quanto falta. A largura da parede é informada na tela do Projetista (Custos do projeto).</p>
         <AlertasLista alertas={alertasPrev} />
       </div>
-      <div className="sc"><table><tbody>
-        <tr><th>Peça</th><th>Material</th><th>Medidas</th><th>Qtd</th></tr>
-        {prev.parts.slice(0, 12).map((p: any, i: number) => <tr key={i}><td>{p.name}</td><td>{p.material ?? "—"}</td><td>{p.length_mm} × {p.width_mm}{p.thickness_mm ? ` × ${p.thickness_mm}` : ""} mm</td><td>{p.qty}</td></tr>)}
-        {prev.parts.length > 12 && <tr><td colSpan={4} className="m">…e mais {prev.parts.length - 12} peças</td></tr>}
+      <div className="sc"><table className="pecas-previa"><tbody>
+        <tr><th>Peça</th><th>Material</th><th>Medidas</th></tr>
+        {prev.parts.slice(0, 12).map((p: any, i: number) => <tr key={i}><td>{p.name}{p.qty > 1 ? ` ×${p.qty}` : ""}</td><td>{p.material ?? "—"}</td><td>{p.length_mm} × {p.width_mm}{p.thickness_mm ? ` × ${p.thickness_mm}` : ""} mm</td></tr>)}
+        {prev.parts.length > 12 && <tr><td colSpan={3} className="m">…e mais {prev.parts.length - 12} tipos de peça</td></tr>}
       </tbody></table></div>
 
       {/* Passo 3 — conciliação */}

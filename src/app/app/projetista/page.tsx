@@ -11,6 +11,8 @@ import { conferirAlertas } from "@/lib/alertas";
 import { brl } from "@/lib/pricing";
 import { round2 } from "@/lib/gestao";
 import { plan as cutPlan } from "@/lib/cutting";
+import { resumoPecas } from "@/lib/visualizacao";
+import type { FerragemArquivo } from "@/lib/montagem3d";
 
 // Projetista leitor: lê o projeto feito em outra ferramenta e mostra
 // peças, medidas, custos, alertas e o desenho esquemático. O editor 3D
@@ -98,6 +100,10 @@ export default function Projetista() {
   // Importação de projeto (Projetista em pausa): arquivo vindo de Promob,
   // SketchUp ou outra ferramenta, guardado no bucket e ligado ao projeto.
   const [imports, setImports] = useState<any[]>([]);
+  // Ferragens do arquivo (puxador, dobradiça, corrediça…): vêm de
+  // imports.data.hardware da última importação com peças — o 3D usa os
+  // puxadores e a legenda mostra o resto.
+  const [hardware, setHardware] = useState<FerragemArquivo[]>([]);
   const [importing, setImporting] = useState(false);
   useEffect(() => { ambRef.current = amb; }, [amb]);
 
@@ -153,7 +159,7 @@ export default function Projetista() {
   // instantâneo de custos gravado no desenho e a última proposta.
   async function loadPanel() {
     if (!org || !pid) return;
-    const [pr, dg, cp, qt, aj, ms, mt, pv] = await Promise.all([
+    const [pr, dg, cp, qt, aj, ms, mt, pv, hw] = await Promise.all([
       db().from("parts").select("id,name,module,material,thickness_mm,length_mm,width_mm,qty,edges,raw").eq("project_id", pid).order("module").order("name"),
       db().from("designs").select("data").eq("project_id", pid).maybeSingle(),
       db().from("cutting_plans").select("sheets").eq("project_id", pid).order("created_at", { ascending: false }).limit(1),
@@ -162,8 +168,10 @@ export default function Projetista() {
       db().from("measurements").select("validated,data").eq("project_id", pid).maybeSingle(),
       db().from("materials").select("name,thickness_mm").eq("org_id", org).eq("active", true),
       db().from("projects").select("value").eq("id", pid).single(),
+      db().from("imports").select("data").eq("project_id", pid).gt("rows", 0).order("created_at", { ascending: false }).limit(1),
     ]);
     setParts((pr.data ?? []) as PartRow[]);
+    setHardware((((hw.data?.[0]?.data as { hardware?: FerragemArquivo[] } | null)?.hardware ?? []) as FerragemArquivo[]));
     setCosts((dg.data?.data as { costs?: Costs } | null)?.costs ?? null);
     setSheets(cp.data?.[0]?.sheets ?? null);
     setQuote(qt.data?.[0] ? { version: qt.data[0].version, status: qt.data[0].status, total: Number(qt.data[0].total ?? 0) } : null);
@@ -524,7 +532,7 @@ export default function Projetista() {
 
     {pid && panelReady && parts.length > 0 && <div className="card" style={{ marginTop: 18 }}>
       <div className="lbl">Visualização do projeto importado</div>
-      <VisualizacaoProjeto parts={parts.map(p => ({ name: p.name, module: p.module, material: p.material, thickness_mm: p.thickness_mm, length_mm: p.length_mm, width_mm: p.width_mm, qty: p.qty, ambiente: p.raw?.ambiente ?? "Cozinha" }))} paredes={paredes} />
+      <VisualizacaoProjeto parts={parts.map(p => ({ name: p.name, module: p.module, material: p.material, thickness_mm: p.thickness_mm, length_mm: p.length_mm, width_mm: p.width_mm, qty: p.qty, ambiente: p.raw?.ambiente ?? "Cozinha", descricao: (p.raw as any)?.DESCRICAO ?? (p.raw as any)?.descricao ?? null, raw: p.raw as any }))} paredes={paredes} hardware={hardware} />
     </div>}
 
     {pid && <div className="card" style={{ marginTop: 18 }}>
@@ -548,12 +556,12 @@ export default function Projetista() {
           <div className="kpi"><span>Preço final</span><b>{Number.isFinite(tot.preco) ? brl(tot.preco) : "—"}</b></div>
           <div className="kpi"><span>Custo direto</span><b>{brl(tot.custo)}</b></div>
           <div className="kpi"><span>Chapas</span><b>{tot.chapas ?? "—"}</b></div>
-          <div className="kpi"><span>Peças</span><b>{tot.pieces}</b></div>
+          <div className="kpi"><span>Peças · {resumoPecas(parts).tipos} tipos</span><b>{tot.pieces}</b></div>
         </div>
         <div className="sc"><table>
           <thead><tr><th>Ambiente</th><th>Peça</th><th>Módulo</th><th>Material</th><th>Medida (mm)</th><th>Qtd</th><th>Área (m²)</th><th>Custo material</th></tr></thead>
           <tbody>{[...byAmb.entries()].map(([amb, rows]) => (<>
-            <tr key={`h-${amb}`}><td colSpan={8} style={{ fontWeight: 600 }}>{amb} · {rows.reduce((s, p) => s + (p.qty || 0), 0)} peças · {brl(rows.reduce((s, p) => s + partCost(p), 0))} de material</td></tr>
+            <tr key={`h-${amb}`}><td colSpan={8} style={{ fontWeight: 600 }}>{amb} · {rows.length} tipos · {rows.reduce((s, p) => s + (p.qty || 0), 0)} peças · {brl(rows.reduce((s, p) => s + partCost(p), 0))} de material</td></tr>
             {rows.map(p => <tr key={p.id}>
               <td></td><td>{p.name}</td><td>{p.module}</td><td>{p.material}</td>
               <td>{Math.max(p.length_mm, p.width_mm)} × {Math.min(p.length_mm, p.width_mm)}</td>

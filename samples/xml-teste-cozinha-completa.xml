@@ -1,0 +1,416 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Arquivo de TESTE no formato do XML de orçamento do Promob, com uma cozinha
+  completa e complexa: 4 módulos (Torre, Balcão, Aéreo, Gaveteiro), 31 tipos de
+  peça (33 peças com quantidades), portas e frentes de gaveta com puxadores,
+  ferragens (puxador, dobradiça, corrediça) e dois materiais com cores
+  (MDF BP Branco TX e MDF BP Carvalho). Não é um arquivo real do Promob.
+  Feito para validar o Projetista leitor 3D fiel do Plana (PR plana-projetista-3d-fiel):
+  a montagem precisa mostrar carcaça, portas com puxadores, frentes de gaveta
+  com puxadores, prateleiras e fundo, nas cores/texturas dos materiais.
+  Medidas em mm. As portas da torre têm 1049 mm cada (2× 1049 + 2 mm de vão
+  = 2100 mm, a altura do módulo). -->
+<ORCAMENTO>
+  <ITENS>
+    <!-- Torre 600 x 2100 x 580: 2 portas sobrepostas + 3 prateleiras -->
+    <ITEM>
+      <REFERENCIA>LATERAL-TORRE-ESQ</REFERENCIA>
+      <DESCRICAO>Lateral torre esquerda</DESCRICAO>
+      <ITEM_BASE>Torre</ITEM_BASE>
+      <MODULO>Torre</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>2100</ALTURA_CORTE>
+      <LARGURA_CORTE>580</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>LATERAL-TORRE-DIR</REFERENCIA>
+      <DESCRICAO>Lateral torre direita</DESCRICAO>
+      <ITEM_BASE>Torre</ITEM_BASE>
+      <MODULO>Torre</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>2100</ALTURA_CORTE>
+      <LARGURA_CORTE>580</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>TAMPO-TORRE</REFERENCIA>
+      <DESCRICAO>Tampo torre</DESCRICAO>
+      <ITEM_BASE>Torre</ITEM_BASE>
+      <MODULO>Torre</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>564</ALTURA_CORTE>
+      <LARGURA_CORTE>580</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>BASE-TORRE</REFERENCIA>
+      <DESCRICAO>Base torre</DESCRICAO>
+      <ITEM_BASE>Torre</ITEM_BASE>
+      <MODULO>Torre</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>564</ALTURA_CORTE>
+      <LARGURA_CORTE>580</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>FUNDO-TORRE</REFERENCIA>
+      <DESCRICAO>Fundo torre</DESCRICAO>
+      <ITEM_BASE>Torre</ITEM_BASE>
+      <MODULO>Torre</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>6</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>2096</ALTURA_CORTE>
+      <LARGURA_CORTE>596</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>PRATELEIRA-TORRE</REFERENCIA>
+      <DESCRICAO>Prateleira torre</DESCRICAO>
+      <ITEM_BASE>Torre</ITEM_BASE>
+      <MODULO>Torre</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>15</ESPESSURA>
+      <QUANTIDADE>3</QUANTIDADE>
+      <ALTURA_CORTE>564</ALTURA_CORTE>
+      <LARGURA_CORTE>560</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>PORTA-TORRE-INF</REFERENCIA>
+      <DESCRICAO>Porta torre inferior</DESCRICAO>
+      <ITEM_BASE>Torre</ITEM_BASE>
+      <MODULO>Torre</MODULO>
+      <MATERIAL>MDF BP Carvalho</MATERIAL>
+      <COR>Carvalho</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>1049</ALTURA_CORTE>
+      <LARGURA_CORTE>596</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>PORTA-TORRE-SUP</REFERENCIA>
+      <DESCRICAO>Porta torre superior</DESCRICAO>
+      <ITEM_BASE>Torre</ITEM_BASE>
+      <MODULO>Torre</MODULO>
+      <MATERIAL>MDF BP Carvalho</MATERIAL>
+      <COR>Carvalho</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>1049</ALTURA_CORTE>
+      <LARGURA_CORTE>596</LARGURA_CORTE>
+    </ITEM>
+    <!-- Balcão 1200 x 720 x 560: 2 portas lado a lado + 1 prateleira -->
+    <ITEM>
+      <REFERENCIA>LATERAL-BALCAO-ESQ</REFERENCIA>
+      <DESCRICAO>Lateral balcao esquerda</DESCRICAO>
+      <ITEM_BASE>Balcao</ITEM_BASE>
+      <MODULO>Balcao</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>720</ALTURA_CORTE>
+      <LARGURA_CORTE>560</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>LATERAL-BALCAO-DIR</REFERENCIA>
+      <DESCRICAO>Lateral balcao direita</DESCRICAO>
+      <ITEM_BASE>Balcao</ITEM_BASE>
+      <MODULO>Balcao</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>720</ALTURA_CORTE>
+      <LARGURA_CORTE>560</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>TAMPO-BALCAO</REFERENCIA>
+      <DESCRICAO>Tampo balcao</DESCRICAO>
+      <ITEM_BASE>Balcao</ITEM_BASE>
+      <MODULO>Balcao</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>1164</ALTURA_CORTE>
+      <LARGURA_CORTE>560</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>BASE-BALCAO</REFERENCIA>
+      <DESCRICAO>Base balcao</DESCRICAO>
+      <ITEM_BASE>Balcao</ITEM_BASE>
+      <MODULO>Balcao</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>1164</ALTURA_CORTE>
+      <LARGURA_CORTE>560</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>FUNDO-BALCAO</REFERENCIA>
+      <DESCRICAO>Fundo balcao</DESCRICAO>
+      <ITEM_BASE>Balcao</ITEM_BASE>
+      <MODULO>Balcao</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>6</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>716</ALTURA_CORTE>
+      <LARGURA_CORTE>1196</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>PRATELEIRA-BALCAO</REFERENCIA>
+      <DESCRICAO>Prateleira balcao</DESCRICAO>
+      <ITEM_BASE>Balcao</ITEM_BASE>
+      <MODULO>Balcao</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>15</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>1164</ALTURA_CORTE>
+      <LARGURA_CORTE>540</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>PORTA-BALCAO-ESQ</REFERENCIA>
+      <DESCRICAO>Porta balcao esquerda</DESCRICAO>
+      <ITEM_BASE>Balcao</ITEM_BASE>
+      <MODULO>Balcao</MODULO>
+      <MATERIAL>MDF BP Carvalho</MATERIAL>
+      <COR>Carvalho</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>700</ALTURA_CORTE>
+      <LARGURA_CORTE>596</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>PORTA-BALCAO-DIR</REFERENCIA>
+      <DESCRICAO>Porta balcao direita</DESCRICAO>
+      <ITEM_BASE>Balcao</ITEM_BASE>
+      <MODULO>Balcao</MODULO>
+      <MATERIAL>MDF BP Carvalho</MATERIAL>
+      <COR>Carvalho</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>700</ALTURA_CORTE>
+      <LARGURA_CORTE>596</LARGURA_CORTE>
+    </ITEM>
+    <!-- Aéreo 900 x 700 x 350: 2 portas lado a lado -->
+    <ITEM>
+      <REFERENCIA>LATERAL-AEREO-ESQ</REFERENCIA>
+      <DESCRICAO>Lateral aereo esquerda</DESCRICAO>
+      <ITEM_BASE>Aereo</ITEM_BASE>
+      <MODULO>Aereo</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>700</ALTURA_CORTE>
+      <LARGURA_CORTE>350</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>LATERAL-AEREO-DIR</REFERENCIA>
+      <DESCRICAO>Lateral aereo direita</DESCRICAO>
+      <ITEM_BASE>Aereo</ITEM_BASE>
+      <MODULO>Aereo</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>700</ALTURA_CORTE>
+      <LARGURA_CORTE>350</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>TAMPO-AEREO</REFERENCIA>
+      <DESCRICAO>Tampo aereo</DESCRICAO>
+      <ITEM_BASE>Aereo</ITEM_BASE>
+      <MODULO>Aereo</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>864</ALTURA_CORTE>
+      <LARGURA_CORTE>350</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>BASE-AEREO</REFERENCIA>
+      <DESCRICAO>Base aereo</DESCRICAO>
+      <ITEM_BASE>Aereo</ITEM_BASE>
+      <MODULO>Aereo</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>864</ALTURA_CORTE>
+      <LARGURA_CORTE>350</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>FUNDO-AEREO</REFERENCIA>
+      <DESCRICAO>Fundo aereo</DESCRICAO>
+      <ITEM_BASE>Aereo</ITEM_BASE>
+      <MODULO>Aereo</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>6</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>696</ALTURA_CORTE>
+      <LARGURA_CORTE>896</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>PORTA-AEREO-ESQ</REFERENCIA>
+      <DESCRICAO>Porta aereo esquerda</DESCRICAO>
+      <ITEM_BASE>Aereo</ITEM_BASE>
+      <MODULO>Aereo</MODULO>
+      <MATERIAL>MDF BP Carvalho</MATERIAL>
+      <COR>Carvalho</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>680</ALTURA_CORTE>
+      <LARGURA_CORTE>446</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>PORTA-AEREO-DIR</REFERENCIA>
+      <DESCRICAO>Porta aereo direita</DESCRICAO>
+      <ITEM_BASE>Aereo</ITEM_BASE>
+      <MODULO>Aereo</MODULO>
+      <MATERIAL>MDF BP Carvalho</MATERIAL>
+      <COR>Carvalho</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>680</ALTURA_CORTE>
+      <LARGURA_CORTE>446</LARGURA_CORTE>
+    </ITEM>
+    <!-- Gaveteiro 400 x 720 x 560: 3 frentes de gaveta empilhadas -->
+    <ITEM>
+      <REFERENCIA>LATERAL-GAVETEIRO-ESQ</REFERENCIA>
+      <DESCRICAO>Lateral gaveteiro esquerda</DESCRICAO>
+      <ITEM_BASE>Gaveteiro</ITEM_BASE>
+      <MODULO>Gaveteiro</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>720</ALTURA_CORTE>
+      <LARGURA_CORTE>560</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>LATERAL-GAVETEIRO-DIR</REFERENCIA>
+      <DESCRICAO>Lateral gaveteiro direita</DESCRICAO>
+      <ITEM_BASE>Gaveteiro</ITEM_BASE>
+      <MODULO>Gaveteiro</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>720</ALTURA_CORTE>
+      <LARGURA_CORTE>560</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>TAMPO-GAVETEIRO</REFERENCIA>
+      <DESCRICAO>Tampo gaveteiro</DESCRICAO>
+      <ITEM_BASE>Gaveteiro</ITEM_BASE>
+      <MODULO>Gaveteiro</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>364</ALTURA_CORTE>
+      <LARGURA_CORTE>560</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>BASE-GAVETEIRO</REFERENCIA>
+      <DESCRICAO>Base gaveteiro</DESCRICAO>
+      <ITEM_BASE>Gaveteiro</ITEM_BASE>
+      <MODULO>Gaveteiro</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>364</ALTURA_CORTE>
+      <LARGURA_CORTE>560</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>FUNDO-GAVETEIRO</REFERENCIA>
+      <DESCRICAO>Fundo gaveteiro</DESCRICAO>
+      <ITEM_BASE>Gaveteiro</ITEM_BASE>
+      <MODULO>Gaveteiro</MODULO>
+      <MATERIAL>MDF BP Branco TX</MATERIAL>
+      <COR>Branco TX</COR>
+      <ESPESSURA>6</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>716</ALTURA_CORTE>
+      <LARGURA_CORTE>396</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>FRENTE-GAVETA-1</REFERENCIA>
+      <DESCRICAO>Frente de gaveta 1</DESCRICAO>
+      <ITEM_BASE>Gaveteiro</ITEM_BASE>
+      <MODULO>Gaveteiro</MODULO>
+      <MATERIAL>MDF BP Carvalho</MATERIAL>
+      <COR>Carvalho</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>230</ALTURA_CORTE>
+      <LARGURA_CORTE>396</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>FRENTE-GAVETA-2</REFERENCIA>
+      <DESCRICAO>Frente de gaveta 2</DESCRICAO>
+      <ITEM_BASE>Gaveteiro</ITEM_BASE>
+      <MODULO>Gaveteiro</MODULO>
+      <MATERIAL>MDF BP Carvalho</MATERIAL>
+      <COR>Carvalho</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>230</ALTURA_CORTE>
+      <LARGURA_CORTE>396</LARGURA_CORTE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>FRENTE-GAVETA-3</REFERENCIA>
+      <DESCRICAO>Frente de gaveta 3</DESCRICAO>
+      <ITEM_BASE>Gaveteiro</ITEM_BASE>
+      <MODULO>Gaveteiro</MODULO>
+      <MATERIAL>MDF BP Carvalho</MATERIAL>
+      <COR>Carvalho</COR>
+      <ESPESSURA>18</ESPESSURA>
+      <QUANTIDADE>1</QUANTIDADE>
+      <ALTURA_CORTE>230</ALTURA_CORTE>
+      <LARGURA_CORTE>396</LARGURA_CORTE>
+    </ITEM>
+    <!-- Ferragens do arquivo: puxadores (2 modelos), dobradiças, corrediças -->
+    <ITEM>
+      <REFERENCIA>PUXADOR-BARRA-128</REFERENCIA>
+      <DESCRICAO>Puxador barra 128mm</DESCRICAO>
+      <ITEM_BASE>Ferragem</ITEM_BASE>
+      <QUANTIDADE>6</QUANTIDADE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>PUXADOR-BARRA-96</REFERENCIA>
+      <DESCRICAO>Puxador barra 96mm</DESCRICAO>
+      <ITEM_BASE>Ferragem</ITEM_BASE>
+      <QUANTIDADE>3</QUANTIDADE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>DOBRADICA-CANECO-35</REFERENCIA>
+      <DESCRICAO>Dobradica caneco 35mm</DESCRICAO>
+      <ITEM_BASE>Ferragem</ITEM_BASE>
+      <QUANTIDADE>12</QUANTIDADE>
+    </ITEM>
+    <ITEM>
+      <REFERENCIA>CORREDICA-TELESCOPICA-450</REFERENCIA>
+      <DESCRICAO>Corredica telescopica 450mm</DESCRICAO>
+      <ITEM_BASE>Ferragem</ITEM_BASE>
+      <QUANTIDADE>6</QUANTIDADE>
+    </ITEM>
+  </ITENS>
+</ORCAMENTO>

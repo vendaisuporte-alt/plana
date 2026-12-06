@@ -49,5 +49,19 @@ check("remoção fala em remover", (removido?.texto ?? "").includes("Importaçã
 check("remoção não fala em substituir", !(removido?.texto ?? "").includes("Substituiu"), removido?.texto);
 check("remoção diz que o arquivo fica na aba Arquivos", (removido?.texto ?? "").includes("aba Arquivos"), removido?.texto);
 
+// 7 · Contagem unificada (tipos · unidades): a importação conta linhas
+// distintas e o Projetista conta quantidades — o resumo mostra os dois,
+// igual à prévia e ao Projetista ("5 tipos · 8 peças").
+const comUnidades = resumoSubstituicao([{ filename: "xml-teste-alertas.xml", pecas: 5, unidades: 8 }]);
+check("tipos e unidades somados", comUnidades?.pecas === 5 && comUnidades?.unidades === 8, comUnidades);
+check("texto mostra 5 tipos · 8 peças", (comUnidades?.texto ?? "").includes("5 tipos · 8 peças"), comUnidades?.texto);
+const avisoUnidades = avisoSubstituicao([{ filename: "xml-teste-alertas.xml", pecas: 5, unidades: 8 }]);
+check("aviso mostra 5 tipos · 8 peças", (avisoUnidades ?? "").includes("5 tipos · 8 peças"), avisoUnidades);
+const complexa = resumoSubstituicao([{ filename: "xml-teste-cozinha-completa.xml", pecas: 31, unidades: 33 }]);
+check("cozinha completa: 31 tipos · 33 peças", (complexa?.texto ?? "").includes("31 tipos · 33 peças"), complexa?.texto);
+// Sem unidades informadas (importação antiga), o número único continua.
+const semUnidades = resumoSubstituicao([{ filename: "a.xml", pecas: 8 }]);
+check("sem unidades, mostra só o número", (semUnidades?.texto ?? "").includes("8 peças removidas"), semUnidades?.texto);
+
 console.log(`\n${ok} ok, ${fail} falhou(ram)`);
 process.exit(fail ? 1 : 0);
