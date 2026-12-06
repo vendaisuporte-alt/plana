@@ -4,7 +4,7 @@ import { db } from "@/lib/browser";
 import { brl } from "@/lib/pricing";
 import { contractText, renderContractTemplate } from "@/lib/contract";
 import { FORMAS, n2 } from "@/lib/gestao";
-import { resumoEscolha } from "@/lib/opcoes";
+import { filtrarListaCompras, resumoEscolha } from "@/lib/opcoes";
 import { useToast } from "./ui";
 type Ev = (k: string, t: string) => any;
 const hoje = () => new Date().toISOString().slice(0, 10);
@@ -101,8 +101,15 @@ export function Compras({ org, p, ev }: { org: string; p: any; ev: Ev }) {
   async function fromPlan() {
     const cp = (await db().from("cutting_plans").select("data").eq("project_id", p.id).order("created_at", { ascending: false }).limit(1)).data?.[0];
     if (!cp) return toast("Importe a lista de peças primeiro.", "err");
-    const rows = (cp.data as any[]).map(g => ({ org_id: org, project_id: p.id, item: `Chapa ${g.key}`, qtd: g.count, unidade: "chapa" }));
-    await db().from("purchase_orders").insert(rows); await ev("compras", `Compras geradas do plano de corte: ${rows.length} itens`); load(); toast(`Compras geradas do plano de corte: ${rows.length} itens`);
+    // A escolha do cliente filtra aqui também: a chave do plano de corte
+    // é "material | espessura", e só entram as chapas da família de
+    // acabamento da opção escolhida — o aviso acima já diz para comprar
+    // só os materiais dessa opção. Sem escolha, entra tudo como antes.
+    const grupos = (cp.data as any[]).map(g => ({ ...g, materialName: String(g.key ?? "").split(" | ")[0], type: "chapa" }));
+    const { dentro, fora } = filtrarListaCompras(grupos, escolha);
+    const rows = dentro.map(g => ({ org_id: org, project_id: p.id, item: `Chapa ${g.key}`, qtd: g.count, unidade: "chapa" }));
+    if (!rows.length) return toast("Nada para comprar: todas as chapas são de outra opção.", "err");
+    await db().from("purchase_orders").insert(rows); await ev("compras", `Compras geradas do plano de corte: ${rows.length} itens`); load(); toast(`Compras geradas do plano de corte: ${rows.length} itens${fora.length ? ` · fora da opção escolhida: ${fora.map(f => f.item.materialName).join(", ")}` : ""}`);
   }
   async function add() {
     if (!f.item) return;

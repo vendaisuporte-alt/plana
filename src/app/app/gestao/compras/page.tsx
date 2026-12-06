@@ -5,6 +5,7 @@ import { useGestaoOrg } from "@/lib/useGestaoOrg";
 import { Drawer, Skeleton, useToast } from "@/components/ui";
 import { brl } from "@/lib/pricing";
 import { num, dataBR, diasEntre, hoje, FORMAS } from "@/lib/gestao";
+import { avisosEscolha, resumoEscolha, type EscolhaRegistrada } from "@/lib/opcoes";
 import NfImport from "@/components/NfImport";
 
 const STATUS = { a_comprar: "A comprar", pedido: "Pedido feito", recebido: "Recebido" } as const;
@@ -20,6 +21,11 @@ export default function Compras() {
   const [nfUrls, setNfUrls] = useState<Record<string, string>>({});
   const [open, setOpen] = useState(false); const [busca, setBusca] = useState(""); const [st, setSt] = useState<typeof FILTRO[number]>("todas");
   const [nf, setNf] = useState(false);
+  // Propostas aceitas com escolha registrada (opção A/B + com/sem
+  // montagem): o aviso diz para comprar só os materiais da opção
+  // escolhida. Sem escolha gravada, não há aviso — nada é inventado.
+  const [escolhas, setEscolhas] = useState<EscolhaRegistrada[]>([]);
+  const [prjF, setPrjF] = useState("");
   const load = async () => {
     const r = await db().from("purchase_orders").select("*, suppliers(name), projects(title,name)").eq("org_id", org!).order("created_at", { ascending: false });
     const rows = r.data ?? []; setL(rows);
@@ -31,8 +37,12 @@ export default function Compras() {
     }));
     setNfUrls(urls);
   };
-  useEffect(() => { if (!org) return; load(); db().from("suppliers").select("id,name").eq("org_id", org).order("name").then(r => setSup(r.data ?? [])); db().from("projects").select("id,title,name").eq("org_id", org).order("created_at", { ascending: false }).then(r => setPrj(r.data ?? [])); }, [org]);
-  const lista = useMemo(() => (l ?? []).filter(x => (st === "todas" || x.status === st) && (!busca || `${x.item} ${x.suppliers?.name ?? ""} ${x.projects?.name ?? x.projects?.title ?? ""} ${x.nf ?? ""}`.toLowerCase().includes(busca.toLowerCase()))), [l, busca, st]);
+  useEffect(() => { if (!org) return; load(); db().from("suppliers").select("id,name").eq("org_id", org).order("name").then(r => setSup(r.data ?? [])); db().from("projects").select("id,title,name").eq("org_id", org).order("created_at", { ascending: false }).then(r => setPrj(r.data ?? [])); db().from("quotes").select("project_id,data,projects(name,title)").eq("org_id", org).eq("status", "aprovada").then(r => setEscolhas((r.data ?? []).filter((q: any) => q.data?.escolha).map((q: any) => ({ projectId: q.project_id, projectName: q.projects?.name ?? q.projects?.title ?? "Projeto", escolha: q.data.escolha, opcoes: q.data.opcoes ?? null })))); }, [org]);
+  const lista = useMemo(() => (l ?? []).filter(x => (st === "todas" || x.status === st) && (!prjF || x.project_id === prjF) && (!busca || `${x.item} ${x.suppliers?.name ?? ""} ${x.projects?.name ?? x.projects?.title ?? ""} ${x.nf ?? ""}`.toLowerCase().includes(busca.toLowerCase()))), [l, busca, st, prjF]);
+  // Avisos de escolha: com o projeto filtrado, o aviso aparece mesmo sem
+  // nenhuma compra vinculada; sem filtro, aparecem os dos projetos na
+  // lista atual ou cujo nome casa com a busca.
+  const avisos = useMemo(() => avisosEscolha(escolhas, { projetoId: prjF || null, busca, projetosNaLista: [...new Set(lista.map(x => x.project_id).filter(Boolean))] }), [escolhas, prjF, busca, lista]);
   const total = useMemo(() => lista.reduce((s, x) => s + Number(x.custo ?? 0), 0), [lista]);
   const h = hoje();
   const pagoTag = (x: any) => x.pago_em ? { t: `pago ${dataBR(x.pago_em.slice(0, 10))}`, c: "g" } : x.venc_pagto && x.venc_pagto < h ? { t: "vencido", c: "r" } : { t: "a pagar", c: "y" };
@@ -76,6 +86,13 @@ export default function Compras() {
         {FILTRO.map(k => <option key={k} value={k}>{k === "todas" ? "Todas" : STATUS[k]}</option>)}
       </select>
     </label>
+    <label className="filtro">Projeto
+      <select value={prjF} onChange={e => setPrjF(e.target.value)} aria-label="Filtrar compras por projeto">
+        <option value="">Todos os projetos</option>
+        {prj.map(p => <option key={p.id} value={p.id}>{p.name ?? p.title}</option>)}
+      </select>
+    </label>
+    {avisos.map(a => <p key={a.projectId} className="m">Proposta aceita — <b>{a.projectName}</b>: <b>{resumoEscolha(a.escolha, a.opcoes)}</b>{a.escolha.por ? ` — ${a.escolha.por}` : ""}{a.escolha.em ? ` · ${dataBR(a.escolha.em)}` : ""}. A lista de compras segue essa opção.</p>)}
     {!l && <Skeleton lines={4} />}
     {l && !lista.length && <p className="m">{busca || st !== "todas" ? "Nada encontrado com esses filtros." : "Nenhuma compra registrada."}</p>}
     <div className="cards">{lista.map(x => { const pg = pagoTag(x); return <div key={x.id} className="card">

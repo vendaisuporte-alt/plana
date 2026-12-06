@@ -8,7 +8,7 @@ import { suggestMatches, normName } from "@/lib/import/match";
 import { computeCost, priceFromCost, avgPrice, type MaterialInfo } from "@/lib/import/cost";
 import { conferirAlertas } from "@/lib/alertas";
 import { AlertasLista } from "./Alertas";
-import { materialEntraNaLista, resumoEscolha } from "@/lib/opcoes";
+import { filtrarListaCompras, resumoEscolha } from "@/lib/opcoes";
 
 // Etapa de importação do projeto, em 4 passos claros:
 // 1. subir o arquivo → 2. ver o que o sistema entendeu → 3. conciliar os
@@ -150,16 +150,12 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     // A escolha do cliente alimenta a lista de compras: quando a proposta
     // aceita tem uma opção escolhida, as chapas de outra família de
     // acabamento ficam fora da lista (e a tela diz quais ficaram fora).
-    // Sem escolha registrada, a lista é a de antes, sem filtro.
-    const roomsEscolhidos = escolha ? ((escolha.opcoes as any[] ?? []).find((o: any) => o.id === escolha.opcao)?.rooms ?? []) : [];
-    const fora: string[] = [];
-    const groups = result.cost.groups.filter((g: any) => {
-      if (!escolha || !roomsEscolhidos.length) return true;
-      const r = materialEntraNaLista(g.materialName, g.type, roomsEscolhidos);
-      if (!r.entra) fora.push(`${g.materialName} (${r.motivo})`);
-      return r.entra;
-    });
-    const rows = groups.filter((g: any) => g.materialId && g.cost > 0).map((g: any) => ({
+    // Sem escolha registrada, a lista é a de antes, sem filtro. A regra
+    // vive em filtrarListaCompras (src/lib/opcoes.ts) e é testada como
+    // função pura — aqui só se aplica.
+    const { dentro, fora } = filtrarListaCompras(result.cost.groups, escolha);
+    const foraNomes = fora.map(f => `${f.item.materialName} (${f.motivo})`);
+    const rows = dentro.filter((g: any) => g.materialId && g.cost > 0).map((g: any) => ({
       org_id: org, project_id: projectId, import_id: result.import_id, item: g.materialName,
       supplier_id: sups.find(s => s.name === g.supplierName)?.id ?? null,
       qtd: g.type === "chapa" ? g.sheets : g.qty, unidade: g.type === "chapa" ? "chapa" : "un",
@@ -168,8 +164,8 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     if (!rows.length) return toast("Nada para comprar: nenhum material com preço.", "err");
     const r = await db().from("purchase_orders").insert(rows);
     if (r.error) return toast(r.error.message, "err");
-    setExcluidos(fora); setShopDone(true);
-    toast(`${rows.length} item(ns) criados na lista de compras${fora.length ? ` · ${fora.length} fora da opção escolhida` : ""}`);
+    setExcluidos(foraNomes); setShopDone(true);
+    toast(`${rows.length} item(ns) criados na lista de compras${foraNomes.length ? ` · ${foraNomes.length} fora da opção escolhida` : ""}`);
   }
 
   return <div>
