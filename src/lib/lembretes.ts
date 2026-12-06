@@ -163,6 +163,16 @@ export function lembretesFornecedor(
 }
 
 /**
+ * Um lançamento de v_fluxo está vencido: sem pagamento registrado e
+ * com vencimento passado. É a regra única de "vencido" — usada por
+ * resumoFinanceiro e pelo Financeiro inteligente (a pagar em atraso)
+ * para não duplicar a regra em dois lugares.
+ */
+export function vencidoFluxo(f: FluxoLembrete, hoje: string = hojeLocal()): boolean {
+  return !f.pago_em && !!f.vencimento && f.vencimento < hoje;
+}
+
+/**
  * Resumo do financeiro vencido: contas a pagar e recebimentos com
  * vencimento passado e sem pagamento registrado. Devolve quantidade,
  * total e o maior atraso em dias (0 quando não há nada vencido).
@@ -177,7 +187,7 @@ export function resumoFinanceiro(
   const resumo = (kind: "entrada" | "saida") => {
     let qtd = 0, total = 0, maiorAtraso = 0;
     for (const f of fluxo) {
-      if (f.kind !== kind || f.pago_em || !f.vencimento || f.vencimento >= hoje) continue;
+      if (f.kind !== kind || !vencidoFluxo(f, hoje)) continue;
       qtd++;
       total += Number(f.valor) || 0;
       maiorAtraso = Math.max(maiorAtraso, diasDeAtraso(f.vencimento, hoje));
