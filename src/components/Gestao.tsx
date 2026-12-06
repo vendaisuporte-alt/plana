@@ -4,6 +4,7 @@ import { db } from "@/lib/browser";
 import { brl } from "@/lib/pricing";
 import { contractText, renderContractTemplate } from "@/lib/contract";
 import { FORMAS, n2 } from "@/lib/gestao";
+import { resumoEscolha } from "@/lib/opcoes";
 import { useToast } from "./ui";
 type Ev = (k: string, t: string) => any;
 const hoje = () => new Date().toISOString().slice(0, 10);
@@ -88,8 +89,14 @@ export function Contrato({ org, p, ev }: { org: string; p: any; ev: Ev }) {
 export function Compras({ org, p, ev }: { org: string; p: any; ev: Ev }) {
   const toast = useToast();
   const [l, setL] = useState<any[]>([]); const [f, setF] = useState({ item: "", fornecedor: "", qtd: "", custo: "", prazo: "" });
+  // Escolha do cliente na proposta aceita: o aviso diz para comprar só os
+  // materiais da opção escolhida (a importação já filtra na geração).
+  const [escolha, setEscolha] = useState<any>(null);
   const load = async () => setL((await db().from("purchase_orders").select("*").eq("project_id", p.id).order("created_at")).data ?? []);
-  useEffect(() => { load(); }, [p.id]);
+  useEffect(() => {
+    load();
+    db().from("quotes").select("data").eq("project_id", p.id).eq("status", "aprovada").order("version", { ascending: false }).limit(1).then(r => { const d = r.data?.[0]?.data; setEscolha(d?.escolha ? { ...d.escolha, opcoes: d.opcoes ?? [] } : null); });
+  }, [p.id]);
   const patch = async (id: string, o: any) => { await db().from("purchase_orders").update(o).eq("id", id); load(); };
   async function fromPlan() {
     const cp = (await db().from("cutting_plans").select("data").eq("project_id", p.id).order("created_at", { ascending: false }).limit(1)).data?.[0];
@@ -108,6 +115,7 @@ export function Compras({ org, p, ev }: { org: string; p: any; ev: Ev }) {
   const total = l.reduce((s, x) => s + Number(x.custo ?? 0), 0);
   return <div>
     <p><b>Compras</b> <span className="m">{l.length} itens, {brl(total)}</span></p>
+    {escolha && <p className="m">Proposta aceita: <b>{resumoEscolha(escolha, escolha.opcoes)}</b> — compre só os materiais dessa opção.</p>}
     <p><button className="s" onClick={fromPlan}>Gerar chapas do plano de corte</button></p>
     <div className="g"><input placeholder="Item (ex.: corrediça soft 45 cm)" value={f.item} onChange={e => setF({ ...f, item: e.target.value })} /><input placeholder="Fornecedor" value={f.fornecedor} onChange={e => setF({ ...f, fornecedor: e.target.value })} />
       <input placeholder="Qtd" value={f.qtd} onChange={e => setF({ ...f, qtd: e.target.value })} /><input placeholder="Custo total R$" value={f.custo} onChange={e => setF({ ...f, custo: e.target.value })} />
