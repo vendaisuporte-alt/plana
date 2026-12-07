@@ -3,8 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { db } from "@/lib/browser";
 import { useGestaoOrg } from "@/lib/useGestaoOrg";
 import { Drawer, Skeleton, useToast } from "@/components/ui";
-import { brl } from "@/lib/pricing";
-import { num, brl2, dataBR, memoriaItem, type Compra } from "@/lib/gestao";
+import { num, brl2, memoriaItem, type Compra } from "@/lib/gestao";
+import { dataBRDeTimestamp } from "@/lib/prazos";
 import {
   saldoPorMaterial, custoMedioPonderado, valorEmEstoque, valorTotalEstoque,
   rotuloMovimentacao, type Movimentacao,
@@ -126,12 +126,12 @@ export default function Materiais() {
         return <div key={m.id} className="card">
           <b>{m.name}{m.thickness_mm ? <span className="m"> · {m.thickness_mm}mm</span> : null}</b>
           <span className="m">{TIPOS[m.type as keyof typeof TIPOS] ?? m.type}{m.origin === "nf" ? " · criado a partir de NF — revisar" : ""}</span>
-          <span>Preço médio: {md !== null ? brl(md) : <span className="m">sem preço</span>}</span>
-          <span className="m">Menor preço: {mn ? `${brl(Number(mn.price))} · ${mn.suppliers?.name ?? "sem fornecedor"}` : "—"}{mem ? ` · Última compra: ${brl(mem.ultimo.preco)} · ${mem.ultimo.fornecedor}` : ""}</span>
+          <span>Preço médio: {md !== null ? brl2(md) : <span className="m">sem preço</span>}</span>
+          <span className="m">Menor preço: {mn ? `${brl2(Number(mn.price))} · ${mn.suppliers?.name ?? "sem fornecedor"}` : "—"}{mem ? ` · Última compra: ${brl2(mem.ultimo.preco)} · ${mem.ultimo.fornecedor}` : ""}</span>
           {!semEstoque && <>
             <span>Estoque: <b>{qtdEst} {m.unit}</b>{valorEst !== null ? ` · Valor em estoque: ${brl2(valorEst)}` : qtdEst > 0 ? " · Valor em estoque: — (sem custo conhecido)" : ""}</span>
             {veioDe ? <span className="m">Veio de: {veioDe}</span> : null}
-            {saldo?.ultima ? <span className="m">Última movimentação: {dataBR(saldo.ultima.created_at?.slice(0, 10))} · {rotuloMovimentacao(saldo.ultima)} · {Math.abs(Number(saldo.ultima.quantity) || 0)} {m.unit}{saldo.ultima.project_id ? ` · ${projNomes[saldo.ultima.project_id] ?? "projeto"}` : ""}</span> : <span className="m">Sem movimentação — estoque zero. Registre a entrada inicial abaixo.</span>}
+            {saldo?.ultima ? <span className="m">Última movimentação: {dataBRDeTimestamp(saldo.ultima.created_at)} · {rotuloMovimentacao(saldo.ultima)} · {Math.abs(Number(saldo.ultima.quantity) || 0)} {m.unit}{saldo.ultima.project_id ? ` · ${projNomes[saldo.ultima.project_id] ?? "projeto"}` : ""}</span> : <span className="m">Sem movimentação — estoque zero. Registre a entrada inicial abaixo.</span>}
           </>}
         </div>;
       })}
@@ -177,7 +177,7 @@ export default function Materiais() {
           const mat = (l ?? []).find(x => x.id === mv.material_id);
           return <div key={mv.id} className="card">
             <b>{mat?.name ?? "Material"}</b>
-            <span className="m">{dataBR(mv.created_at?.slice(0, 10))} · {rotuloMovimentacao(mv)} · {Math.abs(Number(mv.quantity) || 0)} {mat?.unit ?? "un"}{mv.unit_cost ? ` · ${brl2(Number(mv.unit_cost))} cada` : ""}</span>
+            <span className="m">{dataBRDeTimestamp(mv.created_at)} · {rotuloMovimentacao(mv)} · {Math.abs(Number(mv.quantity) || 0)} {mat?.unit ?? "un"}{mv.unit_cost ? ` · ${brl2(Number(mv.unit_cost))} cada` : ""}</span>
             <span className="m">{mv.supplier_id ? `Fornecedor: ${nomes[mv.supplier_id] ?? "—"} · ` : ""}{mv.project_id ? `Projeto: ${projNomes[mv.project_id] ?? "—"} · ` : ""}{mv.notes ?? ""}</span>
           </div>;
         })}</div>}

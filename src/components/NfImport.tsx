@@ -2,8 +2,7 @@
 import { useEffect, useState } from "react";
 import { db, bearer } from "@/lib/browser";
 import { useToast, DecimalInput } from "./ui";
-import { brl } from "@/lib/pricing";
-import { FORMAS } from "@/lib/gestao";
+import { FORMAS, brl2, fmtNumBR } from "@/lib/gestao";
 
 // Ler nota fiscal e alimentar os materiais — em 3 passos:
 // 1. subir o arquivo (PDF com texto ou foto) → 2. revisar o que o sistema
@@ -74,7 +73,7 @@ export default function NfImport({ org, onDone }: { org: string; onDone?: () => 
       setFornId(j.fornecedor.supplier_id ?? "");
       setNumero(j.numero ?? "");
       setDataEm(j.data_emissao ?? "");
-      setTotal(j.total !== null && j.total !== undefined ? String(j.total).replace(".", ",") : "");
+      setTotal(j.total !== null && j.total !== undefined ? fmtNumBR(Number(j.total)) : "");
       setItens(j.itens ?? []);
     } catch (e) { setBusy(false); setErro("Falha ao enviar a NF: " + String(e)); }
   }
@@ -163,7 +162,7 @@ export default function NfImport({ org, onDone }: { org: string; onDone?: () => 
         <label className="m">Valor total (R$)<input value={total} onChange={e => setTotal(e.target.value)} inputMode="decimal" placeholder="Ex.: 1.234,56" /></label>
       </div>
       {somaItens > 0 && total && Math.abs(somaItens - Number(String(total).replace(/\./g, "").replace(",", "."))) > 1 &&
-        <p className="m">Atenção: a soma dos itens ({brl(somaItens)}) não bate com o total informado — confira os valores abaixo.</p>}
+        <p className="m">Atenção: a soma dos itens ({brl2(somaItens)}) não bate com o total informado — confira os valores abaixo.</p>}
       <h3 style={{ marginTop: 14 }}>Itens ({itens.length})</h3>
       <div className="cards">
         {itens.map((x, i) => <div key={i} className="card">

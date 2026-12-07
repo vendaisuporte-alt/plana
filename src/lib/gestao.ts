@@ -19,6 +19,11 @@ export const dataBR = (d?: string | null) => (d ? d.slice(0, 10).split("-").reve
 export const diasEntre = (a: string, b: string) => Math.round((new Date(b.slice(0, 10) + "T12:00:00").getTime() - new Date(a.slice(0, 10) + "T12:00:00").getTime()) / 86400000);
 export const pct = (n: number) => `${(n * 100).toFixed(0)}%`;
 export const brl2 = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+// Número com 2 casas decimais e separador de milhares pt-BR, sem o
+// símbolo da moeda — para campos editáveis (ex.: o total da NF na
+// revisão), onde "R$ 1.438,10" não cabe e "1438,1" confunde. O parse
+// de volta usa n2(), que já lê "1.438,10" como 1438.1.
+export const fmtNumBR = (n: number) => Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // Arredonda dinheiro para 2 casas antes de gravar: a calculadora gera
 // floats longos (ex.: 26854.545454545452) e o valor gravado no projeto
 // chegava com muitas casas — o total da ficha do cliente exibia
