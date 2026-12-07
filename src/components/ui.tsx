@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { n2 } from "@/lib/gestao";
+import { fmtDataBR, parseDataBR } from "@/lib/prazos";
 
 // Design system mínimo da Fase UX: toast (substitui alert() de sucesso),
 // drawer lateral para cadastros e skeleton de carregamento.
@@ -74,5 +75,36 @@ export function DecimalInput({ value, onChange, placeholder, ariaLabel, nullable
   };
   return <input value={text} inputMode="decimal" placeholder={placeholder} aria-label={ariaLabel}
     onChange={e => setText(e.target.value)} onFocus={() => setFocused(true)} onBlur={commit}
+    onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />;
+}
+
+// Data: campo de texto que aceita "20/01/2027" e grava ISO "2027-01-20".
+// Mesmo padrão do DecimalInput (texto enquanto se digita, confirmação
+// ao sair do campo). O `<input type="date">` nativo interpreta os
+// dígitos na ordem dos segmentos do navegador — digitando uma data
+// pt-BR num navegador com outra ordem, o ano recebia só parte dos
+// dígitos e a data virava 20/01/0002 (bug do teste de 6 dez 2026). Aqui
+// o parsing é explícito e validado (parseDataBR, src/lib/prazos.ts):
+// data inválida não grava nada — o campo volta ao valor anterior e
+// avisa via onInvalid, em vez de guardar um ano 0002 no banco.
+export function DataInput({ value, onChange, placeholder, ariaLabel, onInvalid }: {
+  value: string | null; onChange: (iso: string | null) => void; placeholder?: string; ariaLabel?: string; onInvalid?: (texto: string) => void;
+}) {
+  const fmt = (iso: string | null) => (iso ? fmtDataBR(iso) : "");
+  const [text, setText] = useState(() => fmt(value));
+  const [focused, setFocused] = useState(false);
+  const [erro, setErro] = useState(false);
+  useEffect(() => { if (!focused) { setText(fmt(value)); setErro(false); } }, [value, focused]);
+  const commit = () => {
+    setFocused(false);
+    const t = text.trim();
+    if (!t) { setErro(false); onChange(null); setText(""); return; }
+    const iso = parseDataBR(t);
+    if (iso) { setErro(false); onChange(iso); setText(fmt(iso)); }
+    else { setErro(true); setText(fmt(value)); onInvalid?.(t); }
+  };
+  return <input value={text} inputMode="numeric" placeholder={placeholder ?? "DD/MM/AAAA"} aria-label={ariaLabel}
+    aria-invalid={erro} style={erro ? { borderColor: "var(--bad)" } : undefined}
+    onChange={e => { setText(e.target.value); setErro(false); }} onFocus={() => setFocused(true)} onBlur={commit}
     onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />;
 }

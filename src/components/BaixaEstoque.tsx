@@ -62,7 +62,7 @@ export default function BaixaEstoque({ org, projectId }: { org: string; projectI
   }
 
   if (grupos === null) return <p className="m">Baixa no estoque: importe o projeto primeiro — os materiais do plano de corte aparecem aqui para dar baixa.</p>;
-  if (semEstoque) return <p className="m">Baixa no estoque indisponível — aplique a migration supabase/0018_estoque.sql no Supabase para ativar o controle de estoque.</p>;
+  if (semEstoque) return <p className="m">Baixa no estoque indisponível — aplique a migration supabase/0019_estoque.sql no Supabase para ativar o controle de estoque.</p>;
   if (!itens.length) return <p className="m">Baixa no estoque: nenhum material do plano com quantidade para baixar (materiais sem conciliação não entram).</p>;
   return <div>
     <p><b>Baixa no estoque</b> <span className="m">— os materiais abaixo saem do estoque para este projeto. Só baixa o que tem estoque suficiente; o resto fica listado para comprar.</span></p>

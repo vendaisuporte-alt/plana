@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { db } from "@/lib/browser";
 import { brl } from "@/lib/pricing";
 import { n2, round2 } from "@/lib/gestao";
+import { quoteDeReferencia } from "@/lib/valor-projeto";
 import { MEDICAO_CHECK, faltasMedicao, mensagemMedicao } from "@/lib/visita";
 import { useToast } from "./ui";
 
@@ -43,7 +44,18 @@ export function Visita({ org, p, ev }: { org: string; p: any; ev: Ev }) {
 export function Aditivos({ org, p, ev, onSaved }: { org: string; p: any; ev: Ev; onSaved: () => void }) {
   const toast = useToast();
   const [l, setL] = useState<any[]>([]); const [f, setF] = useState({ d: "", v: "", dias: "" });
-  const load = async () => setL((await db().from("change_orders").select("*").eq("project_id", p.id).order("created_at")).data ?? []);
+  // Total da proposta de referência (a aceita, ou a mais recente): o
+  // valor guardado em projects.value é recalculado a partir dele na
+  // aprovação do aditivo, para o valor guardado não herdar um valor
+  // estimado digitado à mão (a tela exibe o valor calculado da
+  // proposta + aditivos — ver valorProjeto).
+  const [quoteTotal, setQuoteTotal] = useState<number | null>(null);
+  const load = async () => {
+    setL((await db().from("change_orders").select("*").eq("project_id", p.id).order("created_at")).data ?? []);
+    const qs = (await db().from("quotes").select("total,status,version").eq("project_id", p.id)).data ?? [];
+    const ref = quoteDeReferencia(qs);
+    setQuoteTotal(ref?.total != null ? Number(ref.total) : null);
+  };
   useEffect(() => { load(); }, [p.id]);
   async function add() {
     const amount = n2(f.v), days = parseInt(f.dias) || 0; if (!f.d) return;
@@ -52,7 +64,12 @@ export function Aditivos({ org, p, ev, onSaved }: { org: string; p: any; ev: Ev;
   }
   async function approve(a: any) {
     await db().from("change_orders").update({ status: "aprovado" }).eq("id", a.id);
-    await db().from("projects").update({ value: round2((p.value ?? 0) + Number(a.amount)) }).eq("id", p.id);
+    // Valor guardado = proposta + aditivos aprovados (incluindo este).
+    // Sem proposta, mantém o comportamento antigo (soma ao valor
+    // guardado) — a tela mostra "Sem orçamento" até haver proposta.
+    const aprovados = l.filter(x => x.status === "aprovado" && x.id !== a.id).reduce((s, x) => s + Number(x.amount ?? 0), 0) + Number(a.amount);
+    const novoValor = quoteTotal != null ? round2(Number(quoteTotal) + aprovados) : round2((p.value ?? 0) + Number(a.amount));
+    await db().from("projects").update({ value: novoValor }).eq("id", p.id);
     await ev("aditivo", `Aditivo aprovado pelo cliente: ${a.description} (${brl(a.amount)}, +${a.days_impact} dias)`); load(); onSaved(); toast("Aditivo aprovado");
   }
   return <div style={{ marginTop: 16 }}><h3>Aditivos (mudanças depois da aprovação)</h3>

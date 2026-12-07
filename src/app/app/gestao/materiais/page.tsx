@@ -27,7 +27,7 @@ export default function Materiais() {
   const [pf, setPf] = useState({ material_id: "", supplier_id: "", price: "", unit: "chapa" });
   const [busca, setBusca] = useState("");
   const [nf, setNf] = useState(false);
-  // Estoque (migration 0018): movimentações da empresa. Sem a migration
+  // Estoque (migration 0019): movimentações da empresa. Sem a migration
   // aplicada, movs fica [] e a tela avisa — nada é inventado.
   const [movs, setMovs] = useState<Movimentacao[]>([]);
   const [semEstoque, setSemEstoque] = useState(false);
@@ -72,7 +72,7 @@ export default function Materiais() {
   // sinal). A origem "inicial" é o estoque inicial do material — o
   // estoque começa em zero e nada é inventado.
   async function saveAjuste() {
-    if (semEstoque) return toast("Controle de estoque ainda não ativo — aplique a migration supabase/0018_estoque.sql no Supabase.", "err");
+    if (semEstoque) return toast("Controle de estoque ainda não ativo — aplique a migration supabase/0019_estoque.sql no Supabase.", "err");
     if (!aj.material_id) return toast("Escolha o material.", "err");
     const qtd = num(aj.quantidade);
     if (qtd === 0) return toast("Informe a quantidade (diferente de zero).", "err");
@@ -105,7 +105,7 @@ export default function Materiais() {
     {nf && org && <NfImport org={org} onDone={load} />}
     <p className="m">O preço médio vem dos preços cadastrados por fornecedor. Sem preço, a importação sinaliza o material como “sem preço” — nada é inventado.</p>
     {semEstoque
-      ? <p className="m">Controle de estoque ainda não ativo — aplique a migration supabase/0018_estoque.sql no Supabase. As NFs confirmadas depois disso passam a alimentar o estoque automaticamente.</p>
+      ? <p className="m">Controle de estoque ainda não ativo — aplique a migration supabase/0019_estoque.sql no Supabase. As NFs confirmadas depois disso passam a alimentar o estoque automaticamente.</p>
       : <p><b>Valor em estoque: {brl2(valorTotal.total)}</b>{valorTotal.semCusto ? <span className="m"> · {valorTotal.semCusto} {valorTotal.semCusto === 1 ? "material" : "materiais"} com estoque e sem custo conhecido — o valor deles não entra no total</span> : null}</p>}
     {/* Lista vertical (um material por linha, largura total): a tabela
        antiga rolava na horizontal no celular (.sc com min-width 640px). */}

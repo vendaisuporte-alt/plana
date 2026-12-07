@@ -1,7 +1,7 @@
 // Estoque de materiais (regras puras, sem React): movimentações, saldo,
 // custo médio ponderado, valor em estoque e baixa para o projeto.
 //
-// Modelo (migration supabase/0018_estoque.sql, tabela stock_movements):
+// Modelo (migration supabase/0019_estoque.sql, tabela stock_movements):
 // cada movimentação é uma entrada, uma saída ou um ajuste de um material,
 // com origem (nf, compra, projeto, ajuste ou inicial) e, quando for o
 // caso, o projeto e o fornecedor. O estoque atual é a SOMA das
@@ -24,7 +24,7 @@
 //   baixa de um projeto (source='projeto' + source_id = project_id) só
 //   acontecem uma vez por material — confirmar a mesma NF 2× ou clicar
 //   2× em "Dar baixa" não duplica nada (o banco também garante com o
-//   índice único de 0018).
+//   índice único de 0019).
 import { round2 } from "./gestao";
 
 export type TipoMovimentacao = "entrada" | "saida" | "ajuste";

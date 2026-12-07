@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
   const saved: Record<string, string> = Object.fromEntries(savedRows.map((x: any) => [x.imported_name, x.material_id]));
 
   const resumo = { fornecedor_id: supplier_id, materiais_criados: [] as string[], materiais_casados: 0, precos_gravados: 0, compras_criadas: 0, estoque_entradas: 0, avisos: [] as string[] };
-  // Estoque (migration 0018): a tabela pode ainda não existir — nesse
+  // Estoque (migration 0019): a tabela pode ainda não existir — nesse
   // caso a NF continua normalmente e só avisa uma vez, no fim.
   let estoqueIndisponivel = false;
 
@@ -150,7 +150,7 @@ export async function POST(req: NextRequest) {
     // --- Estoque: a NF alimenta o estoque (entrada por item, com o custo
     // unitário da NF e o fornecedor da NF). Idempotente: confirmar a
     // mesma NF 2× não duplica a entrada (chave = data + nº + material +
-    // valor total). Se a migration 0018 ainda não foi aplicada, só avisa
+    // valor total). Se a migration 0019 ainda não foi aplicada, só avisa
     // — a NF nunca trava por causa do estoque. ---
     if (material && quantidade > 0 && !estoqueIndisponivel) {
       const chave = chaveEntradaNf({ dataEmissao, numero, material_id: material.id, valorTotal });
@@ -179,7 +179,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (estoqueIndisponivel) {
-    resumo.avisos.push("Estoque não atualizado — aplique a migration supabase/0018_estoque.sql no Supabase para as NFs alimentarem o estoque.");
+    resumo.avisos.push("Estoque não atualizado — aplique a migration supabase/0019_estoque.sql no Supabase para as NFs alimentarem o estoque.");
   }
 
   return NextResponse.json({ ok: true, ...resumo });

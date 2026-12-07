@@ -88,6 +88,53 @@ export function fmtDataBR(data: string): string {
   return `${d}/${m}/${y}`;
 }
 
+// ---- Entrada de data digitada (DD/MM/AAAA) ----
+// Bug do teste de 6 dez 2026: ao digitar a data desejada 20/01/2027 na
+// criação do projeto, a "Entrega planejada" foi preenchida com
+// 20/01/0002 (ano 0002) e precisou de correção manual. Causa raiz: o
+// campo era `<input type="date">` nativo, que interpreta os dígitos
+// digitados na ORDEM DOS SEGMENTOS DO NAVEGADOR (DD/MM/AAAA em pt-BR,
+// MM/DD/AAAA em en-US, AAAA-MM-DD em outros locales) — digitando uma
+// data pt-BR num navegador com outra ordem, o ano recebia só parte
+// dos dígitos ("2" -> ano 0002) — e o auto-preenchimento copiava o
+// valor corrompido para o outro campo sem validar nada.
+// Correção: data digitada passa por um campo de texto com parsing
+// explícito pt-BR (DataInput, src/components/ui.tsx) + validação aqui:
+// só aceita DD/MM/AAAA com ano de 4 dígitos entre 2000 e 2100 e data
+// real do calendário. Ano com 2 dígitos ("20/01/27") e ano 0002 são
+// rejeitados, nunca gravados. Aceita também ISO ("2027-01-20") para
+// quem cola a data nesse formato.
+/** Ano mínimo/máximo aceito numa data digitada (entrega de marcenaria). */
+export const ANO_DATA_MIN = 2000;
+export const ANO_DATA_MAX = 2100;
+
+/** "2027-01-20" é uma data ISO válida (formato, ano 2000–2100 e dia real)? */
+export function dataISOValida(iso: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return false;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  if (y < ANO_DATA_MIN || y > ANO_DATA_MAX || mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+}
+
+/**
+ * Data digitada ("20/01/2027" ou "2027-01-20") -> ISO "2027-01-20".
+ * null quando inválida: formato errado, ano com 2 dígitos, ano fora
+ * de 2000–2100, mês/dia impossível ("32/01/2027", "20/13/2027") ou
+ * dia inexistente ("29/02/2027" — 2027 não é bissexto).
+ */
+export function parseDataBR(texto: string): string | null {
+  const t = texto.trim();
+  const br = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
+  if (br) {
+    const iso = `${br[3]}-${br[2].padStart(2, "0")}-${br[1].padStart(2, "0")}`;
+    return dataISOValida(iso) ? iso : null;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return dataISOValida(t) ? t : null;
+  return null;
+}
+
 function plural(n: number, um: string, varios: string): string {
   return n === 1 ? `1 ${um}` : `${n} ${varios}`;
 }

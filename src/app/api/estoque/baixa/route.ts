@@ -16,7 +16,7 @@ export const runtime = "nodejs";
 // e source_id = project_id) não é baixado de novo — volta em
 // "jaBaixados". Nada é baixado automaticamente: só esta ação explícita.
 //
-// Sem a migration 0018 aplicada, a tabela não existe e a rota devolve
+// Sem a migration 0019 aplicada, a tabela não existe e a rota devolve
 // 501 com uma mensagem clara (em vez de quebrar a tela).
 export async function POST(req: NextRequest) {
   const sb = userClient(req);
@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
   const movsRes = await sb.from("stock_movements").select("*").eq("org_id", org_id);
   if (movsRes.error) {
     if (/stock_movements/i.test(movsRes.error.message)) {
-      return NextResponse.json({ error: "controle de estoque ainda não ativo — aplique a migration supabase/0018_estoque.sql no Supabase." }, { status: 501 });
+      return NextResponse.json({ error: "controle de estoque ainda não ativo — aplique a migration supabase/0019_estoque.sql no Supabase." }, { status: 501 });
     }
     return NextResponse.json({ error: movsRes.error.message }, { status: 500 });
   }
@@ -63,13 +63,13 @@ export async function POST(req: NextRequest) {
     }));
     const r = await sb.from("stock_movements").insert(rows);
     if (r.error) {
-      // Concorrência (duplo clique): o índice único de 0018 barrou a
+      // Concorrência (duplo clique): o índice único de 0019 barrou a
       // segunda inserção — trata como já baixado, não como erro.
       if (/duplicate|unique/i.test(r.error.message)) {
         return NextResponse.json({ ok: true, baixados: [], insuficientes, jaBaixados: [...jaBaixados, ...baixaveis] });
       }
       if (/stock_movements/i.test(r.error.message)) {
-        return NextResponse.json({ error: "controle de estoque ainda não ativo — aplique a migration supabase/0018_estoque.sql no Supabase." }, { status: 501 });
+        return NextResponse.json({ error: "controle de estoque ainda não ativo — aplique a migration supabase/0019_estoque.sql no Supabase." }, { status: 501 });
       }
       return NextResponse.json({ error: r.error.message }, { status: 500 });
     }

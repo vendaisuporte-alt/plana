@@ -93,10 +93,9 @@ export default function Projetista() {
   const [strength, setStrength] = useState(0.6);
   // Alertas inteligentes: largura da parede por ambiente (informada aqui,
   // guardada em designs.data.paredes — JSON, sem migration), medição da
-  // visita, valor do projeto e materiais (espessura cadastrada).
+  // visita, última proposta e materiais (espessura cadastrada).
   const [paredes, setParedes] = useState<Record<string, number>>({});
   const [medicao, setMedicao] = useState<{ validated: boolean; temMedidas: boolean } | null>(null);
-  const [projValue, setProjValue] = useState<number | null>(null);
   const [materiais, setMateriais] = useState<{ name: string; thickness_mm: number | null }[]>([]);
   // Importação de projeto (Projetista em pausa): arquivo vindo de Promob,
   // SketchUp ou outra ferramenta, guardado no bucket e ligado ao projeto.
@@ -165,7 +164,7 @@ export default function Projetista() {
   // instantâneo de custos gravado no desenho e a última proposta.
   async function loadPanel() {
     if (!org || !pid) return;
-    const [pr, dg, cp, qt, aj, ms, mt, pv, hw] = await Promise.all([
+    const [pr, dg, cp, qt, aj, ms, mt, hw] = await Promise.all([
       db().from("parts").select("id,name,module,material,thickness_mm,length_mm,width_mm,qty,edges,raw").eq("project_id", pid).order("module").order("name"),
       db().from("designs").select("data").eq("project_id", pid).maybeSingle(),
       db().from("cutting_plans").select("sheets").eq("project_id", pid).order("created_at", { ascending: false }).limit(1),
@@ -173,7 +172,6 @@ export default function Projetista() {
       db().from("ai_jobs").select("id,output_path,created_at").eq("project_id", pid).in("kind", ["img2img", "inpaint"]).order("created_at", { ascending: false }).limit(6),
       db().from("measurements").select("validated,data").eq("project_id", pid).maybeSingle(),
       db().from("materials").select("name,thickness_mm").eq("org_id", org).eq("active", true),
-      db().from("projects").select("value").eq("id", pid).single(),
       db().from("imports").select("id,filename,kind,rows,created_at,data").eq("project_id", pid).gt("rows", 0).order("created_at", { ascending: false }).limit(1),
     ]);
     setParts((pr.data ?? []) as PartRow[]);
@@ -185,7 +183,6 @@ export default function Projetista() {
     setParedes(((dg.data?.data as { paredes?: Record<string, number> } | null)?.paredes ?? {}) as Record<string, number>);
     setMedicao(ms.data ? { validated: !!ms.data.validated, temMedidas: !!String(ms.data.data?.medidas ?? "").trim() } : null);
     setMateriais(((mt.data ?? []) as { name: string; thickness_mm: number | null }[]));
-    setProjValue(pv.data?.value != null ? Number(pv.data.value) : null);
     // Foto do ambiente salva no desenho + histórico de simulações da foto.
     const a = (dg.data?.data as { ambiente?: AmbienteFoto } | null)?.ambiente ?? null;
     if (a?.photo) {
@@ -447,12 +444,13 @@ export default function Projetista() {
   const partCost = (p: PartRow) => (p.length_mm * p.width_mm / 1e6) * (p.qty || 0) * priceM2(p.material, settings);
   // Alertas inteligentes sobre as peças importadas do projeto (nunca sobre
   // desenho: o Projetista só lê o que veio de outra ferramenta). O teto do
-  // custo é a última proposta, ou o valor do projeto quando não há proposta.
+  // custo é a última proposta; sem proposta não há teto — o valor estimado
+  // que era digitado na criação do projeto não é orçamento.
   const alertas = pid && panelReady && parts.length ? conferirAlertas({
     parts: parts.map(p => ({ name: p.name, module: p.module, material: p.material, thickness_mm: p.thickness_mm, length_mm: p.length_mm, width_mm: p.width_mm, qty: p.qty, ambiente: p.raw?.ambiente ?? "Cozinha", raw: p.raw ?? null })),
     paredesMm: paredes,
     precoFinal: Number.isFinite(tot.preco) ? tot.preco : null,
-    orcamento: quote?.total ?? projValue ?? null,
+    orcamento: quote?.total ?? null,
     medicao,
     materiais,
   }) : [];
@@ -599,11 +597,12 @@ export default function Projetista() {
           <AlertasLista alertas={alertas} />
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 12, marginBottom: 16 }}>
-          <div className="kpi"><span>Preço final</span><b>{Number.isFinite(tot.preco) ? brl(tot.preco) : "—"}</b></div>
+          <div className="kpi"><span>Preço final (por peças)</span><b>{Number.isFinite(tot.preco) ? brl(tot.preco) : "—"}</b></div>
           <div className="kpi"><span>Custo direto</span><b>{brl(tot.custo)}</b></div>
           <div className="kpi"><span>Chapas</span><b>{tot.chapas ?? "—"}</b></div>
           <div className="kpi"><span>Peças · {resumoPecas(parts).tipos} tipos</span><b>{tot.pieces}</b></div>
         </div>
+        <p className="m">Preço por peças (materiais, ferragens, fita e mão de obra da importação). O valor do projeto é outro número: o do orçamento por metro / proposta aceita — são bases diferentes, não confunda os dois.</p>
         <div className="sc"><table>
           <thead><tr><th>Ambiente</th><th>Peça</th><th>Módulo</th><th>Material</th><th>Medida (mm)</th><th>Qtd</th><th>Área (m²)</th><th>Custo material</th></tr></thead>
           <tbody>{[...byAmb.entries()].map(([amb, rows]) => (<>
@@ -626,10 +625,10 @@ export default function Projetista() {
           ["Comissão do arquiteto (RT)", Number.isFinite(tot.preco) ? brl(tot.preco * settings.rt / 100) : "—"],
           ["Comissão do vendedor", Number.isFinite(tot.preco) ? brl(tot.preco * settings.vd / 100) : "—"],
           ["Margem líquida", Number.isFinite(tot.preco) ? brl(tot.preco * settings.mg / 100) : "—"],
-          ["Preço final", Number.isFinite(tot.preco) ? brl(tot.preco) : "—"],
+          ["Preço final (por peças)", Number.isFinite(tot.preco) ? brl(tot.preco) : "—"],
         ].map(([a, b]) => <div key={a}><span>{a}</span><span>{b}</span></div>)}</div>
         {!costs && <p className="m" style={{ marginTop: 10 }}>Chapas, fita e mão de obra acima já são calculadas aqui, na plataforma. O custo completo com os preços reais está no resultado da importação (aba Importar projeto).</p>}
-        {quote && <p style={{ marginTop: 12 }}>Última proposta: <b>v{quote.version} · {quote.status} · {brl(quote.total)}</b> — <Link className="lnk" href={`/app/projetos/${pid}`}>abrir o projeto</Link></p>}
+        {quote && <p style={{ marginTop: 12 }}>Valor do projeto (última proposta, orçamento por metro): <b>v{quote.version} · {quote.status} · {brl(quote.total)}</b> — <Link className="lnk" href={`/app/projetos/${pid}`}>abrir o projeto</Link></p>}
       </>)}
     </div>}
 

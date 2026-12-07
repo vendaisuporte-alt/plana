@@ -3,7 +3,9 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { db } from "@/lib/browser";
-import { STAGES, brl } from "@/lib/pricing";
+import { STAGES } from "@/lib/pricing";
+import { brl2 } from "@/lib/gestao";
+import { valorProjeto, quoteDeReferencia } from "@/lib/valor-projeto";
 import { moveStage } from "@/lib/stage";
 import { useOrg } from "@/lib/useOrg";
 import Project from "@/components/Project";
@@ -20,10 +22,23 @@ function ProjetoPageConteudo() {
   const toast = useToast();
   const sp = useSearchParams();
   const { id } = useParams<{ id: string }>(); const { org } = useOrg(); const [p, setP] = useState<any>(null); const [err, setErr] = useState(""); const [moving, setMoving] = useState(false);
+  const [valor, setValor] = useState<{ valor: number | null; rotulo: string } | null>(null);
   const load = useCallback(async () => {
     if (!org) return;
     const { data, error } = await db().from("projects").select("*, contacts(name,phone,email)").eq("id", id).eq("org_id", org).maybeSingle();
     if (error) setErr(error.message); else if (!data) setErr("Projeto não encontrado."); else { setErr(""); setP(data); }
+    // Valor do projeto no cabeçalho: calculado da proposta (aceita, ou
+    // último orçamento) + aditivos aprovados — nunca o projects.value
+    // cru, que já guardou valor estimado digitado à mão.
+    const [q, a] = await Promise.all([
+      db().from("quotes").select("total,status,version").eq("project_id", id).eq("org_id", org),
+      db().from("change_orders").select("amount").eq("project_id", id).eq("org_id", org).eq("status", "aprovado"),
+    ]);
+    const v = valorProjeto({
+      quote: quoteDeReferencia(q.data ?? []),
+      aditivosAprovados: (a.data ?? []).reduce((s, x) => s + Number(x.amount ?? 0), 0),
+    });
+    setValor({ valor: v.valor, rotulo: v.rotulo });
   }, [id, org]);
   useEffect(() => { load(); }, [load]);
   // Mudança de etapa otimista e sem sobreposição: a tela mostra a etapa
@@ -41,7 +56,7 @@ function ProjetoPageConteudo() {
   if (err) return <div className="w"><Link href="/app/projetos" className="back">← Projetos</Link><p className="err">{err}</p></div>;
   if (!p) return <div className="w"><Skeleton lines={5} /></div>;
   return <div className="w"><Link href="/app/projetos" className="back">← Projetos</Link>
-    <div className="ph"><div><h1>{p.contacts?.name ?? "Sem cliente"}</h1><p>{p.name ? `${p.name} · ${p.title}` : p.title}{p.contacts?.phone ? ` · ${p.contacts.phone}` : ""}{p.value ? ` · ${brl(Number(p.value))}` : ""} · <Link href={`/app/projetista?project=${p.id}`}>Visualizar no Projetista →</Link></p></div>
+    <div className="ph"><div><h1>{p.contacts?.name ?? "Sem cliente"}</h1><p>{p.name ? `${p.name} · ${p.title}` : p.title}{p.contacts?.phone ? ` · ${p.contacts.phone}` : ""}{valor ? ` · ${valor.valor != null ? `Valor do projeto: ${brl2(valor.valor)} (${valor.rotulo.toLowerCase()})` : "Sem orçamento"}` : ""} · <Link href={`/app/projetista?project=${p.id}`}>Visualizar no Projetista →</Link></p></div>
       <label className="m" style={{ minWidth: 190 }}>Etapa<select value={p.stage} disabled={moving} onChange={e => move(e.target.value)}>{STAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label></div>
     {/* O stepper aparece uma só vez, dentro do Project.tsx, junto do cartão
         de próximo passo — a cópia que havia aqui foi removida (duplicada). */}
