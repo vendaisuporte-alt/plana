@@ -139,7 +139,7 @@ export type ItemFinanceiro = {
 };
 
 function chaveItem(f: Fluxo): string {
-  return [f.descricao, num(f.valor), f.vencimento, f.project_id ?? "", f.origem].join("|");
+  return [f.descricao, num(f.valor), f.vencimento ?? "", f.project_id ?? "", f.origem].join("|");
 }
 
 /** Agrupa linhas idênticas (1 item por recebimento/pagamento real),
@@ -154,7 +154,7 @@ function agrupar(itens: Fluxo[]): ItemFinanceiro[] {
     if (ex) { ex.repeticoes++; continue; }
     mapa.set(k, {
       id: f.id, origem: f.origem, descricao: f.descricao,
-      valor: round2(num(f.valor)), vencimento: f.vencimento,
+      valor: round2(num(f.valor)), vencimento: f.vencimento ?? "",
       project_id: f.project_id, repeticoes: 1,
     });
   }
@@ -203,6 +203,11 @@ export function aReceber(
  * vencimentos, para nunca dizer "Nada a pagar." havendo conta
  * chegando (achado do teste de 6 dez 2026: R$ 1.448,10 de 15/01/2027
  * escondidos atrás do "Nada a pagar." de dezembro).
+ * `semVencimento`: saídas não pagas SEM vencimento (compra vinda de
+ * NF sem vencimento — migration 0020). Não são vencidas nem "no
+ * prazo" de um período: ficam num grupo próprio, com o total, para
+ * nunca sumirem e nunca herdarem a data de criação como vencimento
+ * (o que a view antiga fazia: coalesce com created_at::date).
  */
 export function aPagar(
   fluxo: Fluxo[],
@@ -211,16 +216,19 @@ export function aPagar(
 ): {
   atraso: { itens: ItemFinanceiro[]; total: number; qtd: number; maiorAtraso: number };
   noPrazo: { itens: ItemFinanceiro[]; total: number; qtd: number };
+  semVencimento: { itens: ItemFinanceiro[]; total: number; qtd: number };
   proximo: { vencimento: string; total: number; qtd: number } | null;
 } {
   const fin = resumoFinanceiro(fluxo, hoje);
   const atrasados = fluxo.filter(f => f.kind === "saida" && vencidoFluxo(f, hoje));
   const noPrazoLinhas = fluxo.filter(f =>
-    f.kind === "saida" && !f.pago_em && f.vencimento >= hoje && emFaixa(f.vencimento, faixa));
+    f.kind === "saida" && !f.pago_em && !!f.vencimento && f.vencimento >= hoje && emFaixa(f.vencimento, faixa));
   const noPrazoItens = agrupar(noPrazoLinhas);
+  const semVencLinhas = fluxo.filter(f => f.kind === "saida" && !f.pago_em && !f.vencimento);
+  const semVencItens = agrupar(semVencLinhas);
   const fora = fluxo.filter(f =>
-    f.kind === "saida" && !f.pago_em && f.vencimento > faixa.fim && !vencidoFluxo(f, hoje));
-  const proxVenc = fora.length ? fora.map(f => f.vencimento).sort()[0] : null;
+    f.kind === "saida" && !f.pago_em && !!f.vencimento && f.vencimento > faixa.fim && !vencidoFluxo(f, hoje));
+  const proxVenc = fora.length ? (fora.map(f => f.vencimento as string).sort())[0] : null;
   const proxLinhas = proxVenc ? fora.filter(f => f.vencimento === proxVenc) : [];
   return {
     atraso: {
@@ -233,6 +241,11 @@ export function aPagar(
       itens: noPrazoItens,
       total: totalItens(noPrazoItens),
       qtd: noPrazoLinhas.length,
+    },
+    semVencimento: {
+      itens: semVencItens,
+      total: totalItens(semVencItens),
+      qtd: semVencLinhas.length,
     },
     proximo: proxVenc
       ? { vencimento: proxVenc, total: somarValores(proxLinhas.map(f => num(f.valor))), qtd: proxLinhas.length }
@@ -253,10 +266,10 @@ export function previsaoFaturamento(
 ): { total: number; qtd: number; proximoVencimento: string | null } {
   const limite = somarDias(hoje, dias);
   const dentro = fluxo.filter(f =>
-    f.kind === "entrada" && !f.pago_em && f.vencimento >= hoje && f.vencimento <= limite);
+    f.kind === "entrada" && !f.pago_em && !!f.vencimento && f.vencimento >= hoje && f.vencimento <= limite);
   const total = somarValores(dentro.map(f => num(f.valor)));
   const proximoVencimento = dentro.length
-    ? dentro.map(f => f.vencimento).sort()[0]
+    ? (dentro.map(f => f.vencimento as string).sort())[0]
     : null;
   return { total, qtd: dentro.length, proximoVencimento };
 }
@@ -277,7 +290,7 @@ export function resumoSaude(
   const aReceber30 = previsaoFaturamento(fluxo, hoje, 30).total;
   const limite = somarDias(hoje, 30);
   const aPagar30 = somarValores(fluxo
-    .filter(f => f.kind === "saida" && !f.pago_em && f.vencimento >= hoje && f.vencimento <= limite)
+    .filter(f => f.kind === "saida" && !f.pago_em && !!f.vencimento && f.vencimento >= hoje && f.vencimento <= limite)
     .map(f => num(f.valor)));
   const fin = resumoFinanceiro(fluxo, hoje);
   const vencido = round2(fin.contas.total + fin.recebimentos.total);

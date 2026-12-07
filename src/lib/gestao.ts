@@ -50,10 +50,25 @@ export const soma = <T,>(a: T[], f: (x: T) => number) => a.reduce((s, x) => s + 
 // `data` é a data de caixa unificada (migration 0010): pago_em quando pago,
 // vencimento quando a vencer. Antes a view não tinha essa coluna e o Painel
 // ordenava por ela — era o erro "column v_fluxo.data does not exist".
-export type Fluxo = { origem: "recebimento" | "lancamento" | "compra"; id: string; kind: "entrada" | "saida"; descricao: string; categoria: string; valor: number | string; vencimento: string; pago_em: string | null; data?: string | null; forma?: string | null; project_id: string | null; contact_id: string | null; supplier_id: string | null };
+export type Fluxo = {
+  origem: "recebimento" | "lancamento" | "compra" | "custo-fixo";
+  id: string; kind: "entrada" | "saida"; descricao: string; categoria: string; valor: number | string;
+  /** Vencimento real ou null quando não há um (compra vinda de NF sem
+   *  vencimento — migration 0020 tira da view o fallback que inventava
+   *  a data de criação como vencimento). Código que lê vencimento
+   *  trata null como "sem vencimento", nunca como vencido ou no prazo. */
+  vencimento: string | null;
+  pago_em: string | null; data?: string | null; forma?: string | null; project_id: string | null; contact_id: string | null; supplier_id: string | null;
+  /** Id do custo fixo que gerou esta ocorrência (só origem custo-fixo). */
+  custo_fixo_id?: string | null;
+};
 export const pago = (f: { pago_em: string | null }) => !!f.pago_em;
-export const dataCaixa = (f: Fluxo) => (f.data ? f.data.slice(0, 10) : f.pago_em ? f.pago_em.slice(0, 10) : f.vencimento);
-export const atrasado = (f: Fluxo) => !f.pago_em && f.vencimento < hoje();
+/** Data de caixa: pago_em quando pago, vencimento quando a vencer.
+ *  Sem nenhum dos dois (só acontece com compra sem vencimento e sem
+ *  pagamento, quando a view ainda não devolve `data`), "" — que nunca
+ *  casa com nenhum período, em vez de null que quebraria as contas. */
+export const dataCaixa = (f: Fluxo): string => (f.data ? f.data.slice(0, 10) : f.pago_em ? f.pago_em.slice(0, 10) : f.vencimento ?? "");
+export const atrasado = (f: Fluxo) => !f.pago_em && !!f.vencimento && f.vencimento < hoje();
 
 // ---- memória de preços e indicadores de fornecedor ----
 export type Compra = { id: string; project_id: string | null; supplier_id: string | null; item: string | null; fornecedor: string | null; qtd: number | string | null; unidade: string | null; custo: number | string | null; prazo: string | null; status: string | null; recebido_em: string | null; created_at: string; pago_em: string | null; venc_pagto: string | null; categoria?: string | null; nf?: string | null };

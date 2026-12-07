@@ -3,6 +3,7 @@ import { userClient } from "@/lib/supabase";
 import { normName, suggestMatches } from "@/lib/import/match";
 import { inferMaterial, formatCnpj, onlyDigits } from "@/lib/nf/parse";
 import { chaveEntradaNf, normalizarUnidadeNf } from "@/lib/estoque";
+import { hojeSaoPaulo, meioDiaISO } from "@/lib/prazos";
 
 export const runtime = "nodejs";
 
@@ -131,10 +132,17 @@ export async function POST(req: NextRequest) {
       // ela, sem travar a NF (mesmo padrão do `origin`, acima).
       const compra: any = {
         org_id, item: material?.name ?? descricao, supplier_id, qtd: quantidade, unidade: material?.unit ?? raw.unidade ?? "un",
-        custo: valorTotal, status: "recebido", recebido_em: dataEmissao ? `${dataEmissao}T12:00:00.000Z` : new Date().toISOString(),
+        // Data de pagamento/recebimento em America/Sao_Paulo, nunca UTC:
+        // o servidor roda em UTC e toISOString() às 22h19 -03 gravaria
+        // 07/12 em vez de 06/12 (bug do pagamento da nota no teste do
+        // PR #47). O vencimento vem da revisão (campo pré-preenchido
+        // com o da NF quando ela traz um, senão vazio) e é gravado em
+        // todas as linhas da nota — sem ele, a compra fica sem
+        // vencimento em vez de herdar a data de criação.
+        custo: valorTotal, status: "recebido", recebido_em: dataEmissao ? `${dataEmissao}T12:00:00.000Z` : meioDiaISO(hojeSaoPaulo()),
         forma: typeof b.forma === "string" && b.forma ? b.forma : null,
         venc_pagto: typeof b.vencimento === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.vencimento) ? b.vencimento : null,
-        pago_em: b.pago === true ? new Date().toISOString() : null,
+        pago_em: b.pago === true ? meioDiaISO(hojeSaoPaulo()) : null,
         nf: numero, categoria: "Materiais",
         pedido_em: dataEmissao,
       };

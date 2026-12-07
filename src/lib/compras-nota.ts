@@ -35,7 +35,7 @@ export type NotaCompra = {
   chave: string;
   supplierId: string | null;
   fornecedorNome: string;
-  /** Número da NF normalizado (sem espaços, em maiúsculas) ou null. */
+  /** Número da NF normalizado (só letras e dígitos, em maiúsculas) ou null. */
   nf: string | null;
   linhas: LinhaCompra[];
   /** Soma dos custos das linhas, com round2 por linha antes de somar. */
@@ -55,12 +55,17 @@ export type NotaCompra = {
   fotoNfLinhaId: string | null;
 };
 
-// Número da NF normalizado para agrupar: sem espaços e sem diferença
-// de maiúsculas/minúsculas. "000123" e "123" continuam notas
-// diferentes — só o que foi digitado igual (ignorando caixa e espaços)
-// agrupa. Nada é inventado: sem número, não há nota para agrupar.
+// Número da NF normalizado para agrupar: só letras e dígitos, sem
+// diferença de maiúsculas/minúsculas e sem pontuação ou espaços.
+// ".123.457", "123.457" e "123457" são a MESMA nota (o ponto inicial
+// do ".123.457" do teste da NF por foto criava uma nota separada);
+// "000123" e "123" continuam notas diferentes — só a pontuação some,
+// os zeros à esquerda ficam. Nada é inventado: sem número, não há
+// nota para agrupar. A normalização acontece na leitura (o que está
+// gravado no banco não muda): as linhas antigas ".123.457" passam a
+// agrupar com "123457" sem reescrever nada.
 export function normalizarNf(nf?: string | null): string | null {
-  const t = (nf ?? "").trim().toUpperCase();
+  const t = (nf ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   return t ? t : null;
 }
 

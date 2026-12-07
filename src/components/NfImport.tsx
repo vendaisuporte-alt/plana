@@ -20,7 +20,7 @@ type ItemRev = {
 type Leitura = {
   modo: "texto" | "visao"; arquivo: { nome: string; tipo: string };
   fornecedor: { nome: string | null; cnpj: string | null; supplier_id: string | null; supplier_nome: string | null; novo: boolean };
-  numero: string | null; data_emissao: string | null; total: number | null;
+  numero: string | null; data_emissao: string | null; vencimento: string | null; total: number | null;
   itens: ItemRev[]; avisos: string[];
 };
 
@@ -61,6 +61,9 @@ export default function NfImport({ org, onDone }: { org: string; onDone?: () => 
   async function ler() {
     if (!file) return;
     setBusy(true); setErro(""); setR(null); setResumo(null);
+    // Os campos de pagamento são da leitura anterior: sem zerar, o
+    // vencimento/forma de uma NF ficaria valendo para a próxima.
+    setForma(""); setVencimento(""); setPago(false);
     const fd = new FormData(); fd.set("file", file); fd.set("org_id", org);
     try {
       const res = await fetch("/api/nf/ler", { method: "POST", headers: { Authorization: `Bearer ${await bearer()}` }, body: fd });
@@ -73,6 +76,10 @@ export default function NfImport({ org, onDone }: { org: string; onDone?: () => 
       setFornId(j.fornecedor.supplier_id ?? "");
       setNumero(j.numero ?? "");
       setDataEm(j.data_emissao ?? "");
+      // Vencimento pré-preenchido com o da NF (seção FATURA/DUPLICATA),
+      // quando a NF trouxer um; senão, vazio — a confirmação grava a
+      // compra sem vencimento em vez de inventar uma data.
+      setVencimento(j.vencimento ?? "");
       setTotal(j.total !== null && j.total !== undefined ? fmtNumBR(Number(j.total)) : "");
       setItens(j.itens ?? []);
     } catch (e) { setBusy(false); setErro("Falha ao enviar a NF: " + String(e)); }

@@ -7,7 +7,7 @@ import { brl2 } from "@/lib/gestao";
 import { num, dataBR, diasEntre, FORMAS } from "@/lib/gestao";
 import { avisosEscolha, resumoEscolha, type EscolhaRegistrada } from "@/lib/opcoes";
 import { prazoMedioReal, sugerirPrazo, duracaoEntrega, textoAtrasoEntrega, textoPrazoMedio } from "@/lib/prazos-fornecedor";
-import { hojeLocal } from "@/lib/prazos";
+import { hojeLocal, meioDiaISO } from "@/lib/prazos";
 import { agruparNotas, idsNota, type NotaCompra } from "@/lib/compras-nota";
 import NfImport from "@/components/NfImport";
 
@@ -90,7 +90,7 @@ export default function Compras() {
     const novo: any = {
       org_id: org, item: f.item, supplier_id: f.supplier_id, project_id: f.project_id || null,
       custo: num(f.custo) || null, prazo: f.prazo || null, status: "a_comprar", qtd: 1,
-      forma: f.forma, venc_pagto: f.venc_pagto, pago_em: f.pago === "pago" ? new Date().toISOString() : null,
+      forma: f.forma, venc_pagto: f.venc_pagto, pago_em: f.pago === "pago" ? meioDiaISO(hojeLocal()) : null,
       nf: f.nf.trim() || null, nf_foto: foto || null,
       pedido_em: f.pedido_em || hojeLocal(),
     };
@@ -121,7 +121,11 @@ export default function Compras() {
     return r;
   };
   const pagarNota = async (nota: NotaCompra) => {
-    const r = await patchNota(nota, { pago_em: new Date().toISOString() });
+    // Data do pagamento em America/Sao_Paulo, nunca UTC: toISOString()
+    // às 22h19 -03 gravaria 07/12 em vez de 06/12 (bug do teste do
+    // PR #47). O estorno limpa só o pago_em e mantém a forma como
+    // último método usado — é o comportamento documentado desta tela.
+    const r = await patchNota(nota, { pago_em: meioDiaISO(hojeLocal()) });
     if (!r.error) toast(`Nota ${nota.nf ? `NF ${nota.nf} ` : ""}paga — ${brl2(nota.total)} · ${nota.linhas.length} ${nota.linhas.length === 1 ? "item" : "itens"}`);
   };
   const estornarNota = async (nota: NotaCompra) => {
@@ -132,7 +136,7 @@ export default function Compras() {
   // pedido (se ainda não houver) — é ela que alimenta o prazo médio
   // real do fornecedor. Ao marcar "Recebido", registra quando chegou.
   const mudarStatus = async (x: any, s: string) => {
-    const o: any = { status: s, recebido_em: s === "recebido" ? new Date().toISOString() : null };
+    const o: any = { status: s, recebido_em: s === "recebido" ? meioDiaISO(hojeLocal()) : null };
     if (s === "pedido" && !x.pedido_em) o.pedido_em = hojeLocal();
     await patch(x, o);
   };
