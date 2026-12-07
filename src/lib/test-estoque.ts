@@ -5,7 +5,7 @@ import {
   efeitoMovimentacao, saldoPorMaterial, saldoMaterial, custoMedioPonderado,
   valorEmEstoque, valorTotalEstoque, itensBaixaDoPlano, planejarBaixa,
   jaBaixado, chaveEntradaNf, jaExisteEntradaNf, normalizarUnidadeNf,
-  type Movimentacao, type GrupoPlano,
+  type Movimentacao, type GrupoPlano, type ItemBaixa,
 } from "./estoque";
 
 let ok = 0, fail = 0;
@@ -150,6 +150,53 @@ const M1 = "mat-1", M2 = "mat-2";
   check("UN → un", normalizarUnidadeNf("UN") === "un");
   check("M2 → m2", normalizarUnidadeNf("M2") === "m2");
   check("vazia → un", normalizarUnidadeNf("") === "un");
+}
+
+// 11 · Fluxo da baixa como a rota POST /api/estoque/baixa faz:
+// pedidos -> tira os já baixados -> planejarBaixa -> só os baixáveis
+// entram no insert; os insuficientes voltam listados com o quanto falta
+// (e nunca entram no insert). Cenário do teste de produção de 6 dez 2026
+// (Branco 4 de 8, Carvalho 1 de 2) + um item sem estoque e um exato.
+{
+  const movs: Movimentacao[] = [
+    { material_id: "m-branco", type: "entrada", quantity: 4, source: "inicial" },
+    { material_id: "m-branco", type: "entrada", quantity: 4, source: "nf" },
+    { material_id: "m-carvalho", type: "entrada", quantity: 2, source: "nf" },
+    { material_id: "m-dob", type: "entrada", quantity: 20, source: "nf" },
+    { material_id: "m-carvalho", type: "saida", quantity: 1, source: "projeto", source_id: "proj-1", project_id: "proj-1" },
+  ];
+  const pedidos: ItemBaixa[] = [
+    { material_id: "m-branco", materialName: "MDF BP Branco TX", quantidade: 4, unit: "chapa" },
+    { material_id: "m-carvalho", materialName: "MDF BP Carvalho", quantidade: 1, unit: "chapa" },
+    { material_id: "m-dob", materialName: "Dobradiça caneco", quantidade: 20, unit: "un" },
+    { material_id: "m-falta", materialName: "Fita sem estoque", quantidade: 5, unit: "m" },
+  ];
+  const saldos = saldoPorMaterial(movs);
+  const ja = pedidos.filter(x => jaBaixado(movs, "proj-1", x.material_id));
+  const restantes = pedidos.filter(x => !jaBaixado(movs, "proj-1", x.material_id));
+  const { baixaveis, insuficientes } = planejarBaixa(restantes, saldos);
+  check("carvalho já baixado sai dos pedidos", ja.length === 1 && ja[0].material_id === "m-carvalho", ja);
+  check("2 baixáveis (branco + dobradiça exata)", baixaveis.length === 2, baixaveis);
+  check("1 insuficiente (fita, estoque zero)", insuficientes.length === 1 && insuficientes[0].item.material_id === "m-falta", insuficientes);
+  check("insuficiente: falta 5, em estoque 0", insuficientes[0]?.falta === 5 && insuficientes[0]?.emEstoque === 0, insuficientes[0]);
+  check("o insert só leva os baixáveis", baixaveis.every(b => b.material_id !== "m-falta" && b.material_id !== "m-carvalho"), baixaveis);
+  check("branco: estoque 8, precisa 4", saldos.get("m-branco")?.quantidade === 8);
+}
+
+// 12 · Fronteira e decimais: estoque igual à necessidade baixa;
+// fita em metros com 1 casa decimal.
+{
+  const movs: Movimentacao[] = [
+    { material_id: "m-fita", type: "entrada", quantity: 50, source: "nf" },
+    { material_id: "m-fita2", type: "entrada", quantity: 48.3, source: "nf" },
+  ];
+  const saldos = saldoPorMaterial(movs);
+  const p = planejarBaixa([
+    { material_id: "m-fita", materialName: "Fita", quantidade: 48.4, unit: "m" },
+    { material_id: "m-fita2", materialName: "Fita 2", quantidade: 48.4, unit: "m" },
+  ], saldos);
+  check("48,4 de 50 baixa", p.baixaveis.length === 1 && p.baixaveis[0].material_id === "m-fita", p);
+  check("48,4 de 48,3: falta 0,1", p.insuficientes.length === 1 && p.insuficientes[0]?.falta === 0.1 && p.insuficientes[0]?.emEstoque === 48.3, p.insuficientes[0]);
 }
 
 console.log(`\n${ok} ok, ${fail} falhou(ram)`);

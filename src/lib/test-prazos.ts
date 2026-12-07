@@ -1,7 +1,7 @@
 // Teste das regras de prazo (src/lib/prazos.ts) — roda em Node puro.
 // Compilar: npx tsc src/lib/prazos.ts src/lib/test-prazos.ts --outDir /tmp/prazos-teste --module commonjs --target es2020
 // Rodar: node /tmp/prazos-teste/test-prazos.js
-import { estadoPrazo, fmtDataBR, textoPrazo, classePrazo, relevanteNoHoje, LIMITE_ALERTA_DIAS, hojeLocal } from "./prazos";
+import { estadoPrazo, fmtDataBR, dataBRDeTimestamp, textoPrazo, classePrazo, relevanteNoHoje, LIMITE_ALERTA_DIAS, hojeLocal } from "./prazos";
 
 let ok = 0, fail = 0;
 function check(nome: string, cond: boolean, extra?: unknown) {
@@ -88,6 +88,22 @@ const HOJE = "2026-12-06";
   // hojeLocal devolve a data de hoje no formato certo (o valor exato
   // depende do dia em que o teste roda).
   check("hojeLocal tem formato YYYY-MM-DD", /^\d{4}-\d{2}-\d{2}$/.test(hojeLocal()), hojeLocal());
+}
+
+// 9 · Data de timestamptz em pt-BR no fuso America/Sao_Paulo.
+// Bug do teste de estoque de 6 dez 2026: movimentação feita em
+// 06/12 às 21:38 -03 aparecia como 07/12, porque a tela fatiava o
+// created_at (devolvido em UTC) com .slice(0, 10).
+{
+  check("caso real: 07/12 00:38 UTC -> 06/12/2026", dataBRDeTimestamp("2026-12-07T00:38:12+00:00") === "06/12/2026", dataBRDeTimestamp("2026-12-07T00:38:12+00:00"));
+  check("mesmo instante com offset -03 -> 06/12/2026", dataBRDeTimestamp("2026-12-06T21:38:12-03:00") === "06/12/2026");
+  check("07/12 02:00 UTC é 06/12 23:00 -03", dataBRDeTimestamp("2026-12-07T02:00:00Z") === "06/12/2026", dataBRDeTimestamp("2026-12-07T02:00:00Z"));
+  check("07/12 15:00 UTC é 07/12 12:00 -03", dataBRDeTimestamp("2026-12-07T15:00:00Z") === "07/12/2026");
+  check("meia-noite UTC do dia 7 é 21:00 do dia 6 -03", dataBRDeTimestamp("2026-12-07T00:00:00Z") === "06/12/2026");
+  check("meia-noite UTC do dia 6 é 21:00 do dia 5 -03", dataBRDeTimestamp("2026-12-06T00:00:00Z") === "05/12/2026");
+  check("data pura não passa por fuso", dataBRDeTimestamp("2026-12-06") === "06/12/2026");
+  check("vazio -> -", dataBRDeTimestamp(null) === "-" && dataBRDeTimestamp("") === "-");
+  check("inválido -> -", dataBRDeTimestamp("não é data") === "-");
 }
 
 console.log(`\n${ok} ok, ${fail} falhas`);

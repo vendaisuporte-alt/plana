@@ -88,6 +88,24 @@ export function fmtDataBR(data: string): string {
   return `${d}/${m}/${y}`;
 }
 
+/** Data de um carimbo de data/hora (timestamptz) em pt-BR, no fuso
+ *  America/Sao_Paulo — "2026-12-07T00:38:12+00:00" -> "06/12/2026".
+ *  Bug do teste de estoque de 6 dez 2026: a tela de Materiais fatiava
+ *  created_at (timestamptz, devolvido pelo Supabase em UTC) com
+ *  .slice(0, 10) e mostrava 07/12 para uma movimentação feita em
+ *  06/12 às 21:38 -03. O dado no banco estava certo (o timestamptz É
+ *  06/12 21:38 -03) — só a exibição usava a data UTC. Nenhuma
+ *  reescrita de dados é necessária: a correção é só na formatação.
+ *  Data pura "YYYY-MM-DD" (coluna date) formata direto, sem fuso;
+ *  vazio ou inválido -> "-". */
+export function dataBRDeTimestamp(ts?: string | null): string {
+  if (!ts) return "-";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(ts)) return fmtDataBR(ts);
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return "-";
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" }).format(d);
+}
+
 // ---- Entrada de data digitada (DD/MM/AAAA) ----
 // Bug do teste de 6 dez 2026: ao digitar a data desejada 20/01/2027 na
 // criação do projeto, a "Entrega planejada" foi preenchida com
