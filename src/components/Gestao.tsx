@@ -1,16 +1,20 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { db } from "@/lib/browser";
 import { brl } from "@/lib/pricing";
 import { contractText, renderContractTemplate } from "@/lib/contract";
-import { FORMAS, n2 } from "@/lib/gestao";
+import { FORMAS, n2, brl2, dataBR } from "@/lib/gestao";
+import { montarCronograma, agruparPagamentos, deveGerarCronograma, totaisCronograma } from "@/lib/cronograma";
+import { valorProjeto } from "@/lib/valor-projeto";
 import { filtrarListaCompras, resumoEscolha } from "@/lib/opcoes";
 import { hojeLocal } from "@/lib/prazos";
 import { useToast } from "./ui";
 type Ev = (k: string, t: string) => any;
-const hoje = () => new Date().toISOString().slice(0, 10);
-const addDias = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
-const dataBR = (d?: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "—");
+// Datas sempre no fuso LOCAL (America/Sao_Paulo): `toISOString()` é UTC
+// e mudava o dia do vencimento conforme a hora da geração (achado do
+// teste de 6 dez 2026: Parcela 1/4 em 05/01 num lugar e 06/01 no
+// outro). Vencimento de parcela é mensal, no mesmo dia — ver
+// src/lib/cronograma.ts, a única regra de cronograma do app.
 
 // Contrato e cronograma de pagamentos do projeto: quanto já entrou,
 // quanto é adiantamento (sinal), quanto falta e o que está vencido — tudo
@@ -21,13 +25,24 @@ export function Contrato({ org, p, ev }: { org: string; p: any; ev: Ev }) {
   const [formaCron, setFormaCron] = useState("Pix");
   const [gerandoCron, setGerandoCron] = useState(false);
   const [tpl, setTpl] = useState<any>(null); const [orgD, setOrgD] = useState<any>(null); const [cliD, setCliD] = useState<any>(null);
+  // Soma dos aditivos aprovados: entra no valor calculado do projeto.
+  const [adit, setAdit] = useState(0);
+  // O cronograma passa a ser gerado no aceite (migration 0018, dentro
+  // das funções de aceite). Enquanto a migration não for aplicada, a
+  // aba gera sozinha na primeira abertura, quando há proposta aceita
+  // e ainda não há cronograma — é o mesmo guarda idempotente do botão
+  // manual, então nunca gera duas vezes. payLoaded evita gerar sobre
+  // o estado inicial vazio, antes de a consulta voltar.
+  const [payLoaded, setPayLoaded] = useState(false);
+  const autoCronRef = useRef(false);
   const load = async () => {
     const a = (await db().from("quotes").select("id,total,data").eq("project_id", p.id).eq("status", "aprovada").order("version", { ascending: false }).limit(1)).data?.[0] ?? null; setQ(a);
     const b = (await db().from("contracts").select("*").eq("project_id", p.id).order("created_at", { ascending: false }).limit(1)).data?.[0] ?? null; setC(b); setBody(b?.body ?? "");
-    setPay((await db().from("payments").select("*").eq("project_id", p.id).order("vencimento")).data ?? []);
+    setPay((await db().from("payments").select("*").eq("project_id", p.id).order("vencimento")).data ?? []); setPayLoaded(true);
     setTpl((await db().from("contract_templates").select("id,name,body").eq("org_id", org).eq("active", true).order("created_at", { ascending: false }).limit(1)).data?.[0] ?? null);
     setOrgD((await db().from("orgs").select("*").eq("id", org).single()).data ?? null);
     if (p.contact_id) setCliD((await db().from("contacts").select("*").eq("id", p.contact_id).single()).data ?? null);
+    setAdit((await db().from("change_orders").select("amount").eq("project_id", p.id).eq("status", "aprovado")).data?.reduce((s: number, x: any) => s + Number(x.amount ?? 0), 0) ?? 0);
   };
   useEffect(() => { load(); }, [p.id]);
   async function gen() {
@@ -65,19 +80,40 @@ export function Contrato({ org, p, ev }: { org: string; p: any; ev: Ev }) {
       // banco (não se apaga dado do usuário); a Agenda as deduplica.
       const existentes = (await db().from("payments").select("id").eq("project_id", p.id).limit(1)).data ?? [];
       if (existentes.length) { toast("O cronograma de pagamentos já existe para este projeto."); return; }
-      const t = Number(q.total);
-      const rows = [{ descricao: "Entrada (50%)", valor: t / 2, vencimento: hoje() }, ...[1, 2, 3, 4].map(i => ({ descricao: `Parcela ${i}/4`, valor: t / 8, vencimento: addDias(30 * i) }))]
-        .map(x => ({ ...x, org_id: org, project_id: p.id, contract_id: c?.id ?? null, forma: formaCron }));
+      // Uma só regra de cronograma (src/lib/cronograma.ts): entrada de
+      // 50% hoje (data local), 4 parcelas mensais no mesmo dia, cada
+      // linha arredondada para 2 casas e a última absorvendo os
+      // centavos, para somar exatamente o total da proposta aceita.
+      const linhas = montarCronograma(Number(q.total), hojeLocal(), formaCron);
+      if (!linhas.length) { toast("Não dá para gerar o cronograma sem o total da proposta aceita.", "err"); return; }
+      const rows = linhas.map(x => ({ ...x, org_id: org, project_id: p.id, contract_id: c?.id ?? null }));
       const r = await db().from("payments").insert(rows); if (r.error) return toast(r.error.message, "err"); await ev("financeiro", "Cronograma de pagamentos gerado"); load(); toast("Cronograma de pagamentos gerado");
     } finally { setGerandoCron(false); }
   }
+  // Geração automática na abertura da aba (enquanto a migration 0018
+  // não gera o cronograma dentro do aceite): proposta aceita + nenhum
+  // pagamento = gera uma vez, com o mesmo guarda de parcelas().
+  useEffect(() => {
+    if (!payLoaded || !q || !deveGerarCronograma(pay) || autoCronRef.current) return;
+    autoCronRef.current = true;
+    parcelas();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payLoaded, q, pay]);
   async function pago(x: any) { await db().from("payments").update({ status: "pago", pago_em: new Date().toISOString() }).eq("id", x.id); await ev("pagamento", `Pago: ${x.descricao} (${brl(Number(x.valor))})`); load(); toast(`Pago: ${x.descricao} (${brl(Number(x.valor))})`); }
   async function estornar(x: any) { await db().from("payments").update({ status: "pendente", pago_em: null }).eq("id", x.id); await ev("pagamento", `Estornado: ${x.descricao} (${brl(Number(x.valor))})`); load(); toast(`Estornado: ${x.descricao}`); }
   async function setForma(x: any, forma: string) { const r = await db().from("payments").update({ forma: forma || null }).eq("id", x.id); if (r.error) toast(r.error.message, "err"); else load(); }
-  const rec = pay.filter(x => x.status === "pago").reduce((s, x) => s + Number(x.valor), 0), tot = pay.reduce((s, x) => s + Number(x.valor), 0);
-  const entrada = pay.find(x => /^entrada/i.test(x.descricao ?? ""));
-  const entradaPaga = entrada && entrada.status === "pago" ? Number(entrada.valor) : 0;
-  const vencido = pay.filter(x => x.status !== "pago" && x.vencimento < hoje()).reduce((s, x) => s + Number(x.valor), 0);
+  // Valor do projeto: total da proposta ACEITA + aditivos aprovados —
+  // NUNCA a soma das parcelas. A soma inflava o valor para 3× no
+  // projeto com o cronograma triplicado (R$ 80.564 em vez de
+  // R$ 26.854,55). As parcelas são agrupadas (cópias idênticas contam
+  // uma só vez) e cada linha é arredondada para 2 casas antes de somar
+  // (regra do PR #41): entrada + parcelas somam exatamente o total.
+  const valor = valorProjeto({ quote: q, aditivosAprovados: adit });
+  const grupos = agruparPagamentos(pay);
+  const tot = totaisCronograma(grupos, { valorProjeto: valor.valor, hoje: hojeLocal() });
+  const rec = tot.recebido, vencido = tot.vencido;
+  const entrada = grupos.find(x => /^entrada/i.test(x.descricao ?? ""));
+  const entradaPaga = entrada && entrada.status === "pago" ? entrada.valor : 0;
   return <div>
     {!q ? <div className="locked"><b>Contrato disponível após a aprovação.</b><p className="m" style={{ margin: "6px 0 0" }}>Quando o cliente aprovar a proposta pelo link, o contrato e o cronograma de pagamentos aparecem aqui.</p></div> : <>
       {!c ? <p><button onClick={gen}>Gerar contrato</button>{tpl && <span className="m"> · modelo “{tpl.name}” (Configurações)</span>}</p> : <>
@@ -89,15 +125,17 @@ export function Contrato({ org, p, ev }: { org: string; p: any; ev: Ev }) {
         <p><button className="s" onClick={parcelas} disabled={gerandoCron}>Gerar cronograma de pagamentos (entrada 50% + 4 parcelas)</button></p>
       </div> : <>
         <div className="stats">
-          <div className="stat"><div className="l">Valor do projeto</div><div className="v">{brl(tot)}</div></div>
-          <div className="stat"><div className="l">Já entrou</div><div className="v">{brl(rec)}</div></div>
-          <div className="stat"><div className="l">Adiantamento (sinal)</div><div className="v">{entrada ? `${brl(entradaPaga)} de ${brl(Number(entrada.valor))}` : "—"}</div></div>
-          <div className="stat"><div className="l">Falta receber</div><div className="v">{brl(tot - rec)}</div></div>
-          {vencido > 0 && <div className="stat"><div className="l">Vencido</div><div className="v" style={{ color: "var(--bad)" }}>{brl(vencido)}</div></div>}
+          <div className="stat"><div className="l">Valor do projeto · proposta aceita</div><div className="v">{valor.valor != null ? brl2(valor.valor) : "Sem orçamento"}</div></div>
+          <div className="stat"><div className="l">Já entrou</div><div className="v">{brl2(rec)}</div></div>
+          <div className="stat"><div className="l">Adiantamento (sinal)</div><div className="v">{entrada ? `${brl2(entradaPaga)} de ${brl2(entrada.valor)}` : "—"}</div></div>
+          <div className="stat"><div className="l">Falta receber</div><div className="v">{tot.falta != null ? brl2(tot.falta) : "—"}</div></div>
+          {vencido > 0 && <div className="stat"><div className="l">Vencido</div><div className="v" style={{ color: "var(--bad)" }}>{brl2(vencido)}</div></div>}
         </div>
-        {pay.map(x => <p key={x.id} className="m">{x.descricao}: {brl(Number(x.valor))} · vence {dataBR(x.vencimento)}{x.pago_em ? ` · pago ${dataBR(x.pago_em)}` : ""} · <b>{x.status === "pago" ? "pago" : x.vencimento < hoje() ? "vencido" : "a receber"}</b>{" "}
-          <select value={x.forma ?? ""} onChange={e => setForma(x, e.target.value)} aria-label="Forma de pagamento" style={{ maxWidth: 130, display: "inline-block", verticalAlign: "middle" }}><option value="">forma…</option>{FORMAS.map(k => <option key={k} value={k}>{k}</option>)}</select>{" "}
-          {x.status === "pendente" ? <button className="s" onClick={() => pago(x)}>Marcar pago</button> : <button className="s" onClick={() => estornar(x)}>Estornar</button>}</p>)}</>}</>}</div>;
+        {adit > 0 && <p className="m">Inclui {brl2(adit)} de aditivos aprovados.</p>}
+        {tot.copiasAMais > 0 && <p className="m">O cronograma foi gerado mais de uma vez — há {tot.copiasAMais} lançamentos idênticos a mais no banco. Cada parcela aparece uma só vez abaixo e conta uma só vez nos totais; as cópias não foram apagadas.</p>}
+        {grupos.map(g => { const rep = { id: g.representanteId, descricao: g.descricao, valor: g.valor }; const isVencido = g.status !== "pago" && g.vencimento < hojeLocal(); return <p key={g.chave} className="m">{g.descricao}{g.copias > 1 ? ` · ${g.copias} lançamentos idênticos` : ""}: {brl2(g.valor)} · vence {dataBR(g.vencimento)}{g.pagoEm ? ` · pago ${dataBR(g.pagoEm)}` : ""} · <b>{g.status === "pago" ? "pago" : isVencido ? "vencido" : "a receber"}</b>{" "}
+          <select value={g.forma ?? ""} onChange={e => setForma(rep, e.target.value)} aria-label="Forma de pagamento" style={{ maxWidth: 130, display: "inline-block", verticalAlign: "middle" }}><option value="">forma…</option>{FORMAS.map(k => <option key={k} value={k}>{k}</option>)}</select>{" "}
+          {g.status === "pendente" ? <button className="s" onClick={() => pago(rep)}>Marcar pago</button> : <button className="s" onClick={() => estornar(rep)}>Estornar</button>}</p>; })}</>}</>}</div>;
 }
 
 export function Compras({ org, p, ev }: { org: string; p: any; ev: Ev }) {
@@ -154,7 +192,7 @@ export function Compras({ org, p, ev }: { org: string; p: any; ev: Ev }) {
       <input placeholder="Qtd" value={f.qtd} onChange={e => setF({ ...f, qtd: e.target.value })} /><input placeholder="Custo total R$" value={f.custo} onChange={e => setF({ ...f, custo: e.target.value })} />
       <input type="date" value={f.prazo} onChange={e => setF({ ...f, prazo: e.target.value })} /><button onClick={add}>Adicionar</button></div>
     {l.map(x => <div key={x.id} className="g" style={{ marginTop: 6, alignItems: "center" }}>
-      <span>{x.item} <span className="m">({x.qtd} {x.unidade ?? "un"})</span>{x.prazo && x.prazo < hoje() && x.status !== "recebido" && <b style={{ color: "#b3392b" }}> atrasado</b>}</span>
+      <span>{x.item} <span className="m">({x.qtd} {x.unidade ?? "un"})</span>{x.prazo && x.prazo < hojeLocal() && x.status !== "recebido" && <b style={{ color: "#b3392b" }}> atrasado</b>}</span>
       <input placeholder="Fornecedor" defaultValue={x.fornecedor ?? ""} onBlur={e => e.target.value !== (x.fornecedor ?? "") && patch(x.id, { fornecedor: e.target.value })} />
       <input placeholder="Custo R$" defaultValue={x.custo ?? ""} onBlur={e => patch(x.id, { custo: n2(e.target.value) || null })} />
       <input type="date" defaultValue={x.prazo ?? ""} onBlur={e => patch(x.id, { prazo: e.target.value || null })} />

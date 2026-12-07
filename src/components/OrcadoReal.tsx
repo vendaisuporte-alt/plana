@@ -38,7 +38,11 @@ export function OrcadoReal({ org, p }: { org: string; p: any }) {
     const horas = (t.data ?? []).reduce((s, a) => s + num(a.horas), 0);
     const horaCusto = num(o.data?.hora_custo);
     const outros = (f.data ?? []).map(a => num(a.valor));
-    const venda = num(pj.data?.value) || num(quote?.total);
+    // Venda: projects.value (que já inclui os aditivos aprovados) SÓ
+    // quando há proposta — sem proposta não há venda conhecida, e o
+    // valor estimado que era digitado na criação não pode virar venda
+    // (o real sem venda mostra "—", em vez de margem inventada).
+    const venda = quote ? (num(pj.data?.value) || num(quote.total)) : 0;
     setMeta({
       version: quote?.version ?? null, status: quote?.status ?? null, quoteTotal: num(quote?.total),
       nCompras: compras.filter(v => v > 0).length, nComprasTotal: (c.data ?? []).length,

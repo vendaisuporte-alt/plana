@@ -5,7 +5,8 @@ import { Visita, Aditivos } from "./Extras";
 import { Contrato, Compras, Producao } from "./Gestao";
 import { OrcadoReal } from "./OrcadoReal";
 import { Room, Table, Params, DEFAULT_TABLE, DEFAULT_PARAMS, calc, brl, STAGES } from "@/lib/pricing";
-import { round2 } from "@/lib/gestao";
+import { round2, brl2 } from "@/lib/gestao";
+import { valorProjeto } from "@/lib/valor-projeto";
 import { statusProposta } from "@/lib/proposta";
 import { calcularOpcao, resumoEscolha, descontoValido, DESCONTO_SEM_MONTAGEM_PADRAO, type OpcaoOrcamento } from "@/lib/opcoes";
 import { useToast, DecimalInput } from "./ui";
@@ -30,7 +31,7 @@ const NEXT: Record<string, { t: string; d: string; tab: string; cta: string }> =
   orcamento: { t: "Enviar a proposta para aprovação", d: "A proposta fica pronta para o cliente aprovar pelo link.", tab: "orcamento", cta: "Ir para o orçamento" },
   aprovado: { t: "Gerar o contrato", d: "Contrato por link e cronograma de pagamentos.", tab: "contrato", cta: "Ir para o contrato" },
   producao: { t: "Acompanhar a produção", d: "Corte, fita, furação, pré-montagem, acabamento e expedição.", tab: "producao", cta: "Ir para a produção" },
-  instalacao: { t: "Confirmar a instalação", d: "Checklist de entrega com fotos e aceite do cliente.", tab: "producao", cta: "Ir para a produção" },
+  instalacao: { t: "Confirmar a instalação", d: "Checklist de entrega com fotos e aceite do cliente.", tab: "producao", cta: "Ir para a instalação" },
   posvenda: { t: "Agendar a revisão de pós-venda", d: "Garantia, satisfação e pedido de indicação.", tab: "financeiro", cta: "Ver o financeiro" },
 };
 
@@ -82,6 +83,9 @@ export default function Project({ org, p, onSaved, abaInicial }: { org: string; 
   const [t, setT] = useState<Table>(DEFAULT_TABLE); const [tid, setTid] = useState<string>(); const [pr, setPr] = useState<Params>(DEFAULT_PARAMS);
   const [link, setLink] = useState("");
   const [quote, setQuote] = useState<any>(null);
+  // Soma dos aditivos aprovados: entra no valor calculado do projeto
+  // (ver valorProjeto). Carregada junto com a proposta.
+  const [aditivos, setAditivos] = useState(0);
   // Opção A/B e com/sem montagem: a opção A é o orçamento atual; a B é
   // opcional (null = não oferecida). O desconto sem montagem vem da
   // empresa (padrão 20%) e pode ser ajustado por proposta.
@@ -128,6 +132,7 @@ export default function Project({ org, p, onSaved, abaInicial }: { org: string; 
     const d = await db().from("orgs").select("desconto_sem_montagem").eq("id", org).single();
     if (!d.error && d.data?.desconto_sem_montagem != null) setDesc(descontoValido(Number(d.data.desconto_sem_montagem)));
     loadQuote();
+    db().from("change_orders").select("amount").eq("project_id", p.id).eq("status", "aprovado").then(r => setAditivos((r.data ?? []).reduce((s, x) => s + Number(x.amount ?? 0), 0)));
   })(); }, [p.id]);
 
   // Preços das opções (A sempre; B quando oferecida), com e sem montagem.
@@ -152,6 +157,10 @@ export default function Project({ org, p, onSaved, abaInicial }: { org: string; 
   const stageIdx = STAGES.findIndex(s => s[0] === (p.stage ?? "lead"));
   const nx = NEXT[p.stage ?? "lead"] ?? NEXT.lead;
   const stageLabel = STAGES.find(s => s[0] === (p.stage ?? "lead"))?.[1] ?? p.stage;
+  // Valor do projeto, calculado: proposta aceita (ou último orçamento)
+  // + aditivos aprovados. Sem proposta, "Sem orçamento" — nunca R$ 0
+  // nem o valor estimado que era digitado na criação do projeto.
+  const valor = valorProjeto({ quote, aditivosAprovados: aditivos });
 
   return <div>
     <div className="stepper" aria-label="Etapas do projeto">{STAGES.map(([k, l], i) => <div key={k} className={`st ${i < stageIdx ? "done" : i === stageIdx ? "now" : ""}`}>{i < stageIdx ? "✓ " : ""}{l}</div>)}</div>
@@ -161,10 +170,11 @@ export default function Project({ org, p, onSaved, abaInicial }: { org: string; 
 
     {tab === "visao" && <div className="card">
       <div className="stats">
-        <div className="stat"><div className="l">Valor</div><div className="v">{p.value ? brl(Number(p.value)) : "—"}</div></div>
+        <div className="stat"><div className="l">Valor do projeto{valor.origem !== "sem-orcamento" ? ` · ${valor.rotulo.toLowerCase()}` : ""}</div><div className="v" style={valor.valor == null ? { fontSize: 20 } : undefined}>{valor.valor != null ? brl2(valor.valor) : "Sem orçamento"}</div></div>
         <div className="stat"><div className="l">Etapa</div><div className="v" style={{ fontSize: 20 }}>{stageLabel}</div></div>
         <div className="stat"><div className="l">Prazo</div><div className="v" style={{ fontSize: 20 }}>{pr.dias} dias úteis</div></div>
       </div>
+      {aditivos > 0 && <p className="m">Inclui {brl2(aditivos)} de aditivos aprovados.</p>}
       <PrazosProjeto org={org} p={p} onSaved={onSaved} />
       <Aditivos org={org} p={p} ev={ev} onSaved={onSaved} />
       <h3 style={{ marginTop: 16 }}>Linha do tempo</h3>

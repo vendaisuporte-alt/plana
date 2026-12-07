@@ -2,10 +2,12 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { db } from "@/lib/browser";
-import { STAGES, brl } from "@/lib/pricing";
+import { STAGES } from "@/lib/pricing";
+import { brl2, round2 } from "@/lib/gestao";
+import { valorProjeto, quoteDeReferencia } from "@/lib/valor-projeto";
 import { useOrg } from "@/lib/useOrg";
 import { Skeleton } from "@/components/ui";
-import { Fluxo, num, soma } from "@/lib/gestao";
+import { Fluxo } from "@/lib/gestao";
 import { estadoPrazo, hojeLocal, relevanteNoHoje, fmtDataBR, type EstadoPrazo } from "@/lib/prazos";
 import { montarAtencao, rotuloProjeto, resumoHoje } from "@/lib/lembretes";
 import { montarAgenda } from "@/lib/agenda";
@@ -28,6 +30,10 @@ export default function Hoje() {
   const [ps, setPs] = useState<any[] | null>(null); const [fl, setFl] = useState<Fluxo[]>([]);
   const [cs, setCs] = useState<any[]>([]); const [ct, setCt] = useState<any[] | null>(null); const [err, setErr] = useState("");
   const [qs, setQs] = useState<any[]>([]); const [fw, setFw] = useState<any[]>([]);
+  // Todas as propostas + aditivos aprovados: o resumo do Funil soma o
+  // valor CALCULADO de cada projeto (proposta + aditivos), nunca o
+  // projects.value cru, que já guardou valor estimado digitado à mão.
+  const [qsAll, setQsAll] = useState<any[]>([]); const [adsAll, setAdsAll] = useState<any[]>([]);
   useEffect(() => { if (!org) return; (async () => {
     // Sem a migration 0016 a coluna delivery_date não existe e a consulta
     // com ela falha — cai para a consulta antiga (só a desejada) e a tela
@@ -49,12 +55,16 @@ export default function Hoje() {
     // Follow-up de propostas paradas (src/lib/followup.ts): propostas
     // enviadas + contatos de follow-up registrados. Best-effort: se a
     // consulta falhar, o lembrete some — nunca se inventa pendência.
-    const [e, f] = await Promise.all([
+    const [e, f, g, h] = await Promise.all([
       db().from("quotes").select("id,project_id,status,total,version,created_at,projects(title,name)").eq("org_id", org).eq("status", "enviada"),
       db().from("interactions").select("id,project_id,kind,body,created_at").eq("org_id", org).like("kind", "followup%"),
+      db().from("quotes").select("project_id,total,status,version").eq("org_id", org),
+      db().from("change_orders").select("project_id,amount").eq("org_id", org).eq("status", "aprovado"),
     ]);
     setQs((e.data ?? []).map((row: any) => ({ ...row, project: row.projects ?? null })));
     setFw(f.error ? [] : (f.data ?? []));
+    setQsAll(g.error ? [] : (g.data ?? []));
+    setAdsAll(h.error ? [] : (h.data ?? []));
   })(); }, [org]);
 
   // "Hoje" em data LOCAL (hojeLocal), nunca UTC: o hoje() de gestao usa
@@ -124,7 +134,17 @@ export default function Hoje() {
     </div>
 
     <div className="card"><h3>Funil</h3>
-      <div className="g">{STAGES.map(([k, l]) => { const l2 = ps.filter(p => (p.stage ?? "lead") === k); return <div key={k} className="kpi"><span>{l}</span><b>{l2.length}</b><span>{brl(soma(l2, p => num(p.value)))}</span></div>; })}</div>
+      <div className="g">{STAGES.map(([k, l]) => {
+        const l2 = ps.filter(p => (p.stage ?? "lead") === k);
+        // Soma dos valores calculados da etapa (round2 por projeto
+        // antes de somar); projeto sem orçamento soma zero — nunca
+        // valor digitado ou inventado.
+        const somaEtapa = l2.reduce((s, p) => s + round2(valorProjeto({
+          quote: quoteDeReferencia(qsAll.filter(q => q.project_id === p.id)),
+          aditivosAprovados: adsAll.filter(a => a.project_id === p.id).reduce((t, a) => t + Number(a.amount ?? 0), 0),
+        }).valor ?? 0), 0);
+        return <div key={k} className="kpi"><span>{l}</span><b>{l2.length}</b><span>{brl2(somaEtapa)}</span></div>;
+      })}</div>
       <p style={{ marginTop: 12 }}><Link className="lnk" href="/app">Abrir o funil →</Link></p>
     </div>
   </div>;
