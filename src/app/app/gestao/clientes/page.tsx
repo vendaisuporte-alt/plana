@@ -12,7 +12,7 @@ import { CANAIS, CANAIS_COM_LINK } from "@/lib/gestao";
 // contacts — o cadastro falhava no banco. O certo é `source`/`notes`.
 // Canais (0008_canais.sql): o canal é contacts.source; "Indicação" registra
 // quem indicou e os canais com link registram UTM.
-const empty = { name: "", phone: "", email: "", source: "", notes: "", utm_source: "", utm_medium: "", utm_campaign: "", indicado_por: "" };
+const empty = { name: "", phone: "", email: "", cidade: "", source: "", notes: "", utm_source: "", utm_medium: "", utm_campaign: "", indicado_por: "" };
 
 export default function Clientes() {
   const toast = useToast();
@@ -21,7 +21,7 @@ export default function Clientes() {
   const [open, setOpen] = useState(false); const [busca, setBusca] = useState(""); const [canal, setCanal] = useState(""); const [msg, setMsg] = useState("");
   const load = () => db().from("contacts").select("*").eq("org_id", org!).order("created_at", { ascending: false }).then(r => { if (r.error) setMsg(r.error.message); else { setMsg(""); setL(r.data ?? []); } });
   useEffect(() => { if (org) load(); }, [org]);
-  const lista = useMemo(() => (l ?? []).filter(c => (!canal || (c.source ?? "") === canal) && (!busca || `${c.name} ${c.phone ?? ""} ${c.email ?? ""} ${c.source ?? ""}`.toLowerCase().includes(busca.toLowerCase()))), [l, busca, canal]);
+  const lista = useMemo(() => (l ?? []).filter(c => (!canal || (c.source ?? "") === canal) && (!busca || `${c.name} ${c.phone ?? ""} ${c.email ?? ""} ${c.cidade ?? ""} ${c.source ?? ""}`.toLowerCase().includes(busca.toLowerCase()))), [l, busca, canal]);
   const porCanal = useMemo(() => {
     const m = new Map<string, number>();
     (l ?? []).forEach(c => { const k = c.source?.trim() || "Sem origem"; m.set(k, (m.get(k) ?? 0) + 1); });
@@ -47,13 +47,14 @@ export default function Clientes() {
     {!l && <Skeleton lines={4} />}
     {l && !lista.length && <p className="m">{busca || canal ? "Nada encontrado com esses filtros." : "Nenhum cliente cadastrado."}</p>}
     <div className="cards">{lista.map(c => <Link key={c.id} href={`/app/gestao/clientes/${c.id}`} className="card">
-      <b>{c.name}</b><span className="m">{[c.phone, c.email, c.source].filter(Boolean).join(" · ") || "Sem contato"}</span>
+      <b>{c.name}</b><span className="m">{[c.cidade, c.phone, c.email, c.source].filter(Boolean).join(" · ") || "Sem contato"}</span>
       {c.source === "Indicação" && c.indicado_por && <span className="m">Indicado por {c.indicado_por}</span>}</Link>)}</div>
     <Drawer open={open} onClose={() => setOpen(false)} title="Novo cliente" subtitle="Preencha só o essencial — o resto completa depois, no projeto."
       footer={<><button className="s" onClick={() => setOpen(false)}>Cancelar</button><button onClick={save} disabled={!f.name.trim()}>Salvar</button></>}>
       <label>Nome<input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>
       <label>Telefone / WhatsApp<input value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></label>
       <label>E-mail<input type="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></label>
+      <label>Cidade<input value={f.cidade} onChange={e => setF({ ...f, cidade: e.target.value })} placeholder="Ex.: Ipatinga" /></label>
       <label>De onde veio esse cliente?<select value={f.source} onChange={e => setF({ ...f, source: e.target.value })}><option value="">—</option>{CANAIS.map(k => <option key={k} value={k}>{k}</option>)}</select></label>
       {f.source === "Indicação" && <label>Quem indicou?<input value={f.indicado_por} onChange={e => setF({ ...f, indicado_por: e.target.value })} placeholder="Nome de quem indicou" /></label>}
       {comLink && <>

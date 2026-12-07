@@ -3,7 +3,7 @@ import { useState } from "react";
 import { db } from "@/lib/browser";
 import { estadoPrazo, fmtDataBR, hojeLocal, LIMITE_ALERTA_DIAS } from "@/lib/prazos";
 import SeloPrazo from "./SeloPrazo";
-import { useToast } from "./ui";
+import { useToast, DataInput } from "./ui";
 
 // Prazos do projeto (aba "Visão geral"): data de entrega planejada
 // editável + selo de prazo. A planejada é o compromisso da marcenaria;
@@ -33,7 +33,11 @@ export default function PrazosProjeto({ org, p, onSaved }: { org: string; p: any
 
   return <div style={{ marginBottom: 16 }}>
     <div className="g" style={{ gridTemplateColumns: "1fr auto", alignItems: "end" }}>
-      <label className="m">Entrega planejada<input type="date" value={plan} onChange={e => setPlan(e.target.value)} /></label>
+      {/* Data digitada (DD/MM/AAAA) com parsing validado, não o input
+        nativo type="date": ele interpretava os dígitos na ordem dos
+        segmentos do navegador e a data virava 20/01/0002 (bug do teste
+        de 6 dez 2026). Ver DataInput em ui.tsx e parseDataBR em prazos.ts. */}
+      <label className="m">Entrega planejada<DataInput value={plan || null} onChange={iso => setPlan(iso ?? "")} onInvalid={() => toast("Data inválida — use o formato DD/MM/AAAA, com ano de 4 dígitos (ex.: 20/01/2027).", "err")} ariaLabel="Entrega planejada" /></label>
       <button className="s" disabled={!mudou || busy} onClick={salvar}>{busy ? "Salvando…" : "Salvar data"}</button>
     </div>
     <p style={{ margin: "8px 0 0" }}>
