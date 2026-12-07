@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { n2 } from "@/lib/gestao";
+import { n2, fmtDecimalBR } from "@/lib/gestao";
 import { fmtDataBR, parseDataBR } from "@/lib/prazos";
 
 // Design system mínimo da Fase UX: toast (substitui alert() de sucesso),
@@ -61,10 +61,14 @@ export function Skeleton({ lines = 3 }: { lines?: number }) {
 // "2," virava 2 e a tela voltava a mostrar "2", então o "5" digitado em
 // seguida virava "25" — o preço da bancada chegava a 10× o certo.
 // `nullable`: vazio confirma null em vez de 0 (ex.: valor não lido da NF).
-export function DecimalInput({ value, onChange, placeholder, ariaLabel, nullable }: {
+export function DecimalInput({ value, onChange, placeholder, ariaLabel, nullable, decimais }: {
   value: number | null; onChange: (n: number | null) => void; placeholder?: string; ariaLabel?: string; nullable?: boolean;
+  // decimais: quando informado, o valor exibido tem sempre essas casas
+  // (ex.: 189,90 em vez de 189,9) — para campos de dinheiro, como os
+  // valores da revisão da NF. Sem ele, o comportamento não muda.
+  decimais?: number;
 }) {
-  const fmt = (v: number | null) => (v === null || v === undefined || Number.isNaN(v) ? "" : String(v).replace(".", ","));
+  const fmt = (v: number | null) => fmtDecimalBR(v, decimais);
   const [text, setText] = useState(() => fmt(value));
   const [focused, setFocused] = useState(false);
   useEffect(() => { if (!focused) setText(fmt(value)); }, [value, focused]);

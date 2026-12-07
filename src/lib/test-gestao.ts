@@ -1,7 +1,7 @@
 // Teste das regras puras de gestão (src/lib/gestao.ts) — roda em Node puro.
 // Compilar: npx tsc src/lib/gestao.ts src/lib/test-gestao.ts --outDir /tmp/gestao-teste --module commonjs --target es2020
 // Rodar: node /tmp/gestao-teste/test-gestao.js
-import { fmtNumBR, brl2, dataBR, n2, num } from "./gestao";
+import { fmtNumBR, brl2, dataBR, n2, num, fmtDecimalBR } from "./gestao";
 
 let ok = 0, fail = 0;
 function check(nome: string, cond: boolean, extra?: unknown) {
@@ -34,6 +34,18 @@ function check(nome: string, cond: boolean, extra?: unknown) {
   check("brl2 com milhares", semNbsp(brl2(1438.1)) === "R$ 1.438,10", brl2(1438.1));
   check("dataBR de data pura", dataBR("2026-12-06") === "06/12/2026");
   check("dataBR vazio -> -", dataBR(null) === "-" && dataBR("") === "-");
+}
+
+// 3 · fmtDecimalBR: exibição de DecimalInput — com `decimais`, sempre
+// com essas casas (dinheiro na revisão da NF); sem, como digitado.
+// Achado do teste do PR #46: 189,9 e 759,6 em vez de 189,90 e 759,60.
+{
+  check("189,9 com 2 casas -> 189,90", fmtDecimalBR(189.9, 2) === "189,90", fmtDecimalBR(189.9, 2));
+  check("759,6 com 2 casas -> 759,60", fmtDecimalBR(759.6, 2) === "759,60", fmtDecimalBR(759.6, 2));
+  check("1438,1 com 2 casas -> 1.438,10", fmtDecimalBR(1438.1, 2) === "1.438,10", fmtDecimalBR(1438.1, 2));
+  check("sem decimais, como digitado", fmtDecimalBR(189.9) === "189,9" && fmtDecimalBR(2.5) === "2,5");
+  check("null -> vazio", fmtDecimalBR(null, 2) === "" && fmtDecimalBR(null) === "");
+  check("NaN -> vazio", fmtDecimalBR(NaN, 2) === "");
 }
 
 console.log(`\n${ok} ok, ${fail} falhou(ram)`);

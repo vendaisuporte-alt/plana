@@ -24,6 +24,11 @@ export const brl2 = (n: number) => n.toLocaleString("pt-BR", { style: "currency"
 // revisão), onde "R$ 1.438,10" não cabe e "1438,1" confunde. O parse
 // de volta usa n2(), que já lê "1.438,10" como 1438.1.
 export const fmtNumBR = (n: number) => Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Exibição de número decimal em campo editável (DecimalInput): sem
+// `decimais`, o número vai como digitado ("189,9"); com `decimais`,
+// sempre com essas casas ("189,90") — para campos de dinheiro, como
+// os valores da revisão da NF (achado do teste do PR #46).
+export const fmtDecimalBR = (v: number | null, decimais?: number) => (v === null || v === undefined || Number.isNaN(v) ? "" : decimais != null ? v.toLocaleString("pt-BR", { minimumFractionDigits: decimais, maximumFractionDigits: decimais }) : String(v).replace(".", ","));
 // Arredonda dinheiro para 2 casas antes de gravar: a calculadora gera
 // floats longos (ex.: 26854.545454545452) e o valor gravado no projeto
 // chegava com muitas casas — o total da ficha do cliente exibia

@@ -2,8 +2,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { db, bearer } from "@/lib/browser";
 import { useToast } from "./ui";
-import { brl, DEFAULT_PARAMS } from "@/lib/pricing";
-import { round2 } from "@/lib/gestao";
+import { DEFAULT_PARAMS } from "@/lib/pricing";
+import { round2, brl2 } from "@/lib/gestao";
 import { suggestMatches, normName, rotuloMaterial } from "@/lib/import/match";
 import { computeCost, priceFromCost, avgPrice, type MaterialInfo } from "@/lib/import/cost";
 import { conferirAlertas } from "@/lib/alertas";
@@ -228,7 +228,7 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
     const r = await db().from("quotes").insert({ org_id: org, project_id: projectId, version: v + 1, status: "enviada", total: round2(q.price), margin_pct: pr.mg, data: { import_id: result.import_id, rooms: [], params: pr, rows: [], cost: result.cost, labor: Number(labor) || 0 } }).select("share_token").single();
     if (r.error) return toast(r.error.message, "err");
     await db().from("projects").update({ value: round2(q.price) }).eq("id", projectId);
-    setQuoteDone(true); toast(`Proposta v${v + 1} gerada: ${brl(q.price)}`);
+    setQuoteDone(true); toast(`Proposta v${v + 1} gerada: ${brl2(q.price)}`);
   }
   async function generateShopping() {
     if (!result?.cost) return;
@@ -323,7 +323,7 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
           </div>;
         })}
       </div>
-      {costPreview && <p><b>Custo estimado: {brl(costPreview.totalCost)}</b> <span className="m">(material {brl(costPreview.materialCost)}{costPreview.edgeCost ? ` + fita ${brl(costPreview.edgeCost)}` : ""}{costPreview.unpriced.length ? ` · sem preço: ${costPreview.unpriced.join(", ")}` : ""})</span></p>}
+      {costPreview && <p><b>Custo estimado: {brl2(costPreview.totalCost)}</b> <span className="m">(material {brl2(costPreview.materialCost)}{costPreview.edgeCost ? ` + fita ${brl2(costPreview.edgeCost)}` : ""}{costPreview.unpriced.length ? ` · sem preço: ${costPreview.unpriced.join(", ")}` : ""})</span></p>}
       {/* Rótulo e valor empilhados: o rótulo "Mão de obra do projeto (R$)"
         quebrava em 3 linhas ao lado do botão em janela estreita. */}
       <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
@@ -341,10 +341,10 @@ export default function ImportWizard({ org, projectId }: { org: string; projectI
         {result.cost.groups.map((g: any, i: number) => <tr key={i}>
           <td><b>{g.materialName}</b>{g.missingPrice ? <span className="m"> · sem preço</span> : null}{g.supplierName ? <span className="m"> · {g.supplierName}</span> : null}</td>
           <td>{g.sheets || "—"}</td><td>{g.areaM2} m²</td>
-          <td>{g.unitPrice !== null ? `${brl(g.unitPrice)}/${g.unit}` : "—"}</td>
-          <td>{g.missingPrice ? "—" : brl(g.cost)}</td></tr>)}
+          <td>{g.unitPrice !== null ? `${brl2(g.unitPrice)}/${g.unit}` : "—"}</td>
+          <td>{g.missingPrice ? "—" : brl2(g.cost)}</td></tr>)}
       </tbody></table></div>
-      <p><b>Custo direto: {brl(result.cost.totalCost)}</b> <span className="m">(material {brl(result.cost.materialCost)}{result.cost.edgeCost ? ` + fita ${brl(result.cost.edgeCost)} (estimada, ${result.cost.edgeM} m)` : ""}{result.cost.hardwareCost ? ` + ferragens ${brl(result.cost.hardwareCost)}` : ""} · {result.cost.sheets} chapas, aproveitamento {(result.cost.utilization * 100).toFixed(0)}%)</span></p>
+      <p><b>Custo direto: {brl2(result.cost.totalCost)}</b> <span className="m">(material {brl2(result.cost.materialCost)}{result.cost.edgeCost ? ` + fita ${brl2(result.cost.edgeCost)} (estimada, ${result.cost.edgeM} m)` : ""}{result.cost.hardwareCost ? ` + ferragens ${brl2(result.cost.hardwareCost)}` : ""} · {result.cost.sheets} chapas, aproveitamento {(result.cost.utilization * 100).toFixed(0)}%)</span></p>
       {result.cost.unpriced.length ? <p className="m">⚠ Sem preço cadastrado: {result.cost.unpriced.join(", ")} — cadastre o preço em Gestão → Materiais e o custo passa a contar.</p> : null}
       <p>
         <button disabled={quoteDone} onClick={generateQuote}>{quoteDone ? "Proposta gerada ✓" : "Gerar proposta a partir da importação"}</button>{" "}
