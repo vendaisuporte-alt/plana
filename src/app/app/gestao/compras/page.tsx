@@ -3,11 +3,12 @@ import { useEffect, useMemo, useState } from "react";
 import { db } from "@/lib/browser";
 import { useGestaoOrg } from "@/lib/useGestaoOrg";
 import { Drawer, Skeleton, useToast } from "@/components/ui";
-import { brl } from "@/lib/pricing";
-import { num, dataBR, diasEntre, hoje, FORMAS } from "@/lib/gestao";
+import { brl2 } from "@/lib/gestao";
+import { num, dataBR, diasEntre, FORMAS } from "@/lib/gestao";
 import { avisosEscolha, resumoEscolha, type EscolhaRegistrada } from "@/lib/opcoes";
 import { prazoMedioReal, sugerirPrazo, duracaoEntrega, textoAtrasoEntrega, textoPrazoMedio } from "@/lib/prazos-fornecedor";
 import { hojeLocal } from "@/lib/prazos";
+import { agruparNotas, idsNota, type NotaCompra } from "@/lib/compras-nota";
 import NfImport from "@/components/NfImport";
 
 const STATUS = { a_comprar: "A comprar", pedido: "Pedido feito", recebido: "Recebido" } as const;
@@ -59,9 +60,14 @@ export default function Compras() {
     for (const k of Object.keys(por)) out[k] = prazoMedioReal(por[k]);
     return out;
   }, [l]);
+  // A unidade de pagamento é a NOTA (fornecedor + nº da NF): as linhas
+  // filtradas são agrupadas em notas e a tela lista as notas, com os
+  // itens dentro de cada uma. Compras sem NF são cada uma a sua nota.
+  const notas = useMemo(() => agruparNotas(lista, hojeLocal()), [lista]);
   const total = useMemo(() => lista.reduce((s, x) => s + Number(x.custo ?? 0), 0), [lista]);
-  const h = hoje();
-  const pagoTag = (x: any) => x.pago_em ? { t: `pago ${dataBR(x.pago_em.slice(0, 10))}`, c: "g" } : x.venc_pagto && x.venc_pagto < h ? { t: "vencido", c: "r" } : { t: "a pagar", c: "y" };
+  // Data local para os selos de vencido/atrasado — nunca UTC (mesma regra
+  // do Hoje e do cronograma, PR #44).
+  const h = hojeLocal();
   async function uploadNfFoto(file: File): Promise<string> {
     const ext = file.name.split(".").pop() ?? "jpg";
     const path = `${org}/nfs/${crypto.randomUUID()}.${ext}`;
@@ -106,6 +112,22 @@ export default function Compras() {
     if (r.error) toast(r.error.message, "err"); else load();
     return r;
   };
+  // Pagamento por NOTA: o update vai para TODAS as linhas da nota de
+  // uma vez, para nenhuma ficar para trás — é isso que mantém v_fluxo,
+  // o Financeiro e os lembretes do Hoje certos sem reescrever a view.
+  const patchNota = async (nota: NotaCompra, o: any) => {
+    const r = await db().from("purchase_orders").update(o).in("id", idsNota(nota));
+    if (r.error) toast(r.error.message, "err"); else load();
+    return r;
+  };
+  const pagarNota = async (nota: NotaCompra) => {
+    const r = await patchNota(nota, { pago_em: new Date().toISOString() });
+    if (!r.error) toast(`Nota ${nota.nf ? `NF ${nota.nf} ` : ""}paga — ${brl2(nota.total)} · ${nota.linhas.length} ${nota.linhas.length === 1 ? "item" : "itens"}`);
+  };
+  const estornarNota = async (nota: NotaCompra) => {
+    const r = await patchNota(nota, { pago_em: null });
+    if (!r.error) toast(`Pagamento da nota ${nota.nf ? `NF ${nota.nf} ` : ""}estornado — volta para "a pagar"`);
+  };
   // Troca de status: ao marcar "Pedido feito", registra a data do
   // pedido (se ainda não houver) — é ela que alimenta o prazo médio
   // real do fornecedor. Ao marcar "Recebido", registra quando chegou.
@@ -123,7 +145,7 @@ export default function Compras() {
     ? sugerirPrazo(f.pedido_em || hojeLocal(), medias[f.supplier_id].media)
     : null;
   return <div>
-    <div className="ph"><div><h1>Compras</h1><p>{l === null ? "Carregando…" : `${lista.length} compra(s) · total ${brl(total)}.`}</p></div>
+    <div className="ph"><div><h1>Compras</h1><p>{l === null ? "Carregando…" : `${notas.length} nota(s) · total ${brl2(total)}.`}</p></div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button className="s" onClick={() => setNf(v => !v)}>{nf ? "Fechar leitura de NF" : "Ler nota fiscal"}</button>
         <button onClick={() => { setF({ ...empty, pedido_em: hojeLocal() }); setOpen(true); }}>+ Nova compra</button>
@@ -143,22 +165,34 @@ export default function Compras() {
     </label>
     {avisos.map(a => <p key={a.projectId} className="m">Proposta aceita — <b>{a.projectName}</b>: <b>{resumoEscolha(a.escolha, a.opcoes)}</b>{a.escolha.por ? ` — ${a.escolha.por}` : ""}{a.escolha.em ? ` · ${dataBR(a.escolha.em)}` : ""}. A lista de compras segue essa opção.</p>)}
     {!l && <Skeleton lines={4} />}
-    {l && !lista.length && <p className="m">{busca || st !== "todas" ? "Nada encontrado com esses filtros." : "Nenhuma compra registrada."}</p>}
-    <div className="cards">{lista.map(x => { const pg = pagoTag(x); const dur = duracaoEntrega(x); const atr = textoAtrasoEntrega(x); const media = x.supplier_id ? medias[x.supplier_id] : null; const rec = recebendo?.id === x.id ? recebendo : null; return <div key={x.id} className="card">
-      <b>{x.item}</b>
-      <span className="m">{x.suppliers?.name ?? "Sem fornecedor"} · {x.projects?.name ?? x.projects?.title ?? "Sem projeto"}</span>
-      <span>{brl(Number(x.custo ?? 0))} {x.forma ? `· ${x.forma}` : ""} {x.prazo && `· entrega ${dataBR(x.prazo)}`}</span>
-      {x.pedido_em && <span className="m">Pedido em {dataBR(x.pedido_em)}{x.status === "recebido" && x.recebido_em ? ` · recebido em ${dataBR(x.recebido_em)}${dur !== null ? ` (${dur} ${dur === 1 ? "dia" : "dias"}${atr ? ` — ${atr}` : ""})` : ""}` : ""}</span>}
-      {x.status !== "recebido" && media && media.media !== null && <span className="m">{textoPrazoMedio(media)}</span>}
-      <span><span className={`tag ${pg.c}`}>{pg.t}</span>{x.venc_pagto && !x.pago_em && <span className="m"> · vence {dataBR(x.venc_pagto)}</span>}</span>
-      {x.nf && <span className="m">NF {x.nf}{x.nf_foto && nfUrls[x.id] && <> · <a className="lnk" href={nfUrls[x.id]} target="_blank" rel="noreferrer">ver foto da NF</a></>}</span>}
-      {x.prazo && x.status !== "recebido" && <span className={`tag ${x.prazo < h ? "r" : "y"}`}>{x.prazo < h ? "atrasado" : `${diasEntre(h, x.prazo)} dias`}</span>}
-      <label className="m" style={{ marginTop: 6 }}>Status<select value={x.status} onChange={e => mudarStatus(x, e.target.value)}>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-      {x.status !== "recebido" && (rec ? <span style={{ marginTop: 6 }}>
-        <label className="m">Recebido em <input type="date" value={rec.data} onChange={e => setRecebendo({ id: x.id, data: e.target.value })} /></label>{" "}
-        <button className="s" onClick={async () => { await patch(x, { status: "recebido", recebido_em: `${rec.data || hojeLocal()}T12:00:00.000Z` }); setRecebendo(null); toast("Recebido — o prazo real deste fornecedor foi atualizado"); }}>Confirmar recebimento</button>{" "}
-        <button className="s" onClick={() => setRecebendo(null)}>Cancelar</button></span>
-        : <button className="s" style={{ marginTop: 6 }} onClick={() => setRecebendo({ id: x.id, data: hojeLocal() })}>Marcar como recebido</button>)}
+    {l && !notas.length && <p className="m">{busca || st !== "todas" ? "Nada encontrado com esses filtros." : "Nenhuma compra registrada."}</p>}
+    <div className="cards">{notas.map(n => { const media = n.supplierId ? medias[n.supplierId] : null; const fotoId = n.fotoNfLinhaId; return <div key={n.chave} className="card">
+      <b>{n.nf ? `NF ${n.nf}` : "Compra avulsa"}</b>
+      <span className="m">{n.fornecedorNome} · {n.linhas.length} {n.linhas.length === 1 ? "item" : "itens"}</span>
+      <span><b>{brl2(n.total)}</b>{n.forma ? ` · ${n.forma}` : ""}</span>
+      <span><span className={`tag ${n.status === "pago" ? "g" : n.status === "vencido" ? "r" : "y"}`}>{n.status === "pago" ? `pago ${n.pagoEm ? dataBR(n.pagoEm.slice(0, 10)) : ""}` : n.status === "vencido" ? "vencido" : "a pagar"}</span>{n.vencimento && !n.pago && <span className="m"> · vence {dataBR(n.vencimento)}</span>}</span>
+      {n.divergente && <span className="m">As linhas desta nota têm vencimentos ou formas diferentes — ao editar abaixo, todas passam a valer o mesmo.</span>}
+      {fotoId && nfUrls[fotoId] && <span className="m">Foto da NF · <a className="lnk" href={nfUrls[fotoId]} target="_blank" rel="noreferrer">ver foto</a></span>}
+      {media && media.media !== null && <span className="m">{textoPrazoMedio(media)}</span>}
+      {n.linhas.map(x => { const dur = duracaoEntrega(x); const atr = textoAtrasoEntrega(x); const rec = recebendo?.id === x.id ? recebendo : null; return <div key={x.id} style={{ borderTop: "1px solid var(--line, #e5e5e5)", paddingTop: 8, marginTop: 8 }}>
+        <b>{x.item}</b> <span className="m">({x.qtd ?? 1} {x.unidade ?? "un"}) · {x.projects?.name ?? x.projects?.title ?? "Sem projeto"}</span>
+        <span>{brl2(Number(x.custo ?? 0))}{x.prazo ? ` · entrega ${dataBR(x.prazo)}` : ""}</span>
+        {x.pedido_em && <span className="m">Pedido em {dataBR(x.pedido_em)}{x.status === "recebido" && x.recebido_em ? ` · recebido em ${dataBR(x.recebido_em)}${dur !== null ? ` (${dur} ${dur === 1 ? "dia" : "dias"}${atr ? ` — ${atr}` : ""})` : ""}` : ""}</span>}
+        {x.prazo && x.status !== "recebido" && <span className={`tag ${x.prazo < h ? "r" : "y"}`}>{x.prazo < h ? "atrasado" : `${diasEntre(h, x.prazo)} dias`}</span>}
+        <label className="m" style={{ marginTop: 6 }}>Status<select value={x.status ?? "a_comprar"} onChange={e => mudarStatus(x, e.target.value)}>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        {x.status !== "recebido" && (rec ? <span style={{ marginTop: 6 }}>
+          <label className="m">Recebido em <input type="date" value={rec.data} onChange={e => setRecebendo({ id: x.id, data: e.target.value })} /></label>{" "}
+          <button className="s" onClick={async () => { await patch(x, { status: "recebido", recebido_em: `${rec.data || hojeLocal()}T12:00:00.000Z` }); setRecebendo(null); toast("Recebido — o prazo real deste fornecedor foi atualizado"); }}>Confirmar recebimento</button>{" "}
+          <button className="s" onClick={() => setRecebendo(null)}>Cancelar</button></span>
+          : <button className="s" style={{ marginTop: 6 }} onClick={() => setRecebendo({ id: x.id, data: hojeLocal() })}>Marcar como recebido</button>)}
+      </div>; })}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, alignItems: "end" }}>
+        <label className="m">Vencimento<input type="date" defaultValue={n.vencimento ?? ""} onBlur={e => e.target.value !== (n.vencimento ?? "") && patchNota(n, { venc_pagto: e.target.value || null })} /></label>
+        <label className="m">Forma<select defaultValue={n.forma ?? ""} onChange={e => patchNota(n, { forma: e.target.value || null })}><option value="">—</option>{FORMAS.map(k => <option key={k} value={k}>{k}</option>)}</select></label>
+        {n.pago
+          ? <button className="s" onClick={() => estornarNota(n)}>Estornar pagamento</button>
+          : <button className="s" onClick={() => pagarNota(n)}>Marcar nota como paga</button>}
+      </div>
     </div>; })}</div>
     <Drawer open={open} onClose={() => setOpen(false)} title="Nova compra" subtitle="Fornecedor, forma de pagamento e vencimento são obrigatórios."
       footer={<><button className="s" onClick={() => setOpen(false)}>Cancelar</button><button onClick={save} disabled={!canSave}>Salvar</button></>}>

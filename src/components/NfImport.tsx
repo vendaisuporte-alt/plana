@@ -169,8 +169,8 @@ export default function NfImport({ org, onDone }: { org: string; onDone?: () => 
           <label className="m">Material / descrição<input value={x.descricao} onChange={e => setItem(i, { descricao: e.target.value })} /></label>
           <div className="g" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
             <label className="m">Qtd<DecimalInput value={x.quantidade} onChange={v => setItem(i, { quantidade: v ?? 0 })} ariaLabel="Quantidade" /></label>
-            <label className="m">Valor unit. (R$)<DecimalInput value={x.valorUnitario} onChange={v => setItem(i, { valorUnitario: v })} nullable ariaLabel="Valor unitário em reais" placeholder="não lido" /></label>
-            <label className="m">Valor total (R$)<DecimalInput value={x.valorTotal} onChange={v => setItem(i, { valorTotal: v })} nullable ariaLabel="Valor total em reais" placeholder="não lido" /></label>
+            <label className="m">Valor unit. (R$)<DecimalInput value={x.valorUnitario} onChange={v => setItem(i, { valorUnitario: v })} nullable decimais={2} ariaLabel="Valor unitário em reais" placeholder="não lido" /></label>
+            <label className="m">Valor total (R$)<DecimalInput value={x.valorTotal} onChange={v => setItem(i, { valorTotal: v })} nullable decimais={2} ariaLabel="Valor total em reais" placeholder="não lido" /></label>
           </div>
           <label className="m">Material cadastrado
             <select value={x.material_id ?? ""} onChange={e => setItem(i, { material_id: e.target.value || null, material_nome: mats.find(m => m.id === e.target.value)?.name ?? null })}>
