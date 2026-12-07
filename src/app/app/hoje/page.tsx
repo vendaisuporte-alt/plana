@@ -11,6 +11,11 @@ import { Fluxo } from "@/lib/gestao";
 import { estadoPrazo, hojeLocal, relevanteNoHoje, fmtDataBR, type EstadoPrazo } from "@/lib/prazos";
 import { montarAtencao, rotuloProjeto, resumoHoje } from "@/lib/lembretes";
 import { montarAgenda } from "@/lib/agenda";
+import { somarDias } from "@/lib/prazos-fornecedor";
+import {
+  ocorrenciasNoPeriodo, ocorrenciaParaFluxo, LIMITE_ATRASO_CUSTO_FIXO_DIAS,
+  type CustoFixo, type PagamentoCustoFixo,
+} from "@/lib/custos-fixos";
 import SeloPrazo from "@/components/SeloPrazo";
 
 // Fase UX, passo 2: tela "Hoje" como casa do usuário — o que pede atenção,
@@ -30,6 +35,8 @@ export default function Hoje() {
   const [ps, setPs] = useState<any[] | null>(null); const [fl, setFl] = useState<Fluxo[]>([]);
   const [cs, setCs] = useState<any[]>([]); const [ct, setCt] = useState<any[] | null>(null); const [err, setErr] = useState("");
   const [qs, setQs] = useState<any[]>([]); const [fw, setFw] = useState<any[]>([]);
+  // Custos fixos (migration 0020): sem a tabela, o lembrete some.
+  const [fixos, setFixos] = useState<CustoFixo[]>([]); const [pagosFixos, setPagosFixos] = useState<PagamentoCustoFixo[]>([]);
   // Todas as propostas + aditivos aprovados: o resumo do Funil soma o
   // valor CALCULADO de cada projeto (proposta + aditivos), nunca o
   // projects.value cru, que já guardou valor estimado digitado à mão.
@@ -65,11 +72,35 @@ export default function Hoje() {
     setFw(f.error ? [] : (f.data ?? []));
     setQsAll(g.error ? [] : (g.data ?? []));
     setAdsAll(h.error ? [] : (h.data ?? []));
+    // Custos fixos vencidos (src/lib/custos-fixos.ts): sem a migration
+    // 0020 a tabela não existe e o lembrete some — nunca se inventa
+    // pendência. Best-effort como o follow-up acima.
+    const [i, j] = await Promise.all([
+      db().from("custos_fixos").select("*").eq("org_id", org).eq("ativo", true),
+      db().from("fin_entries").select("id,descricao,vencimento,pago_em,custo_fixo_id,forma").eq("org_id", org).eq("kind", "saida").not("pago_em", "is", null),
+    ]);
+    setFixos(i.error ? [] : ((i.data ?? []) as CustoFixo[]));
+    if (!j.error) setPagosFixos((j.data ?? []) as PagamentoCustoFixo[]);
+    else {
+      const j2 = await db().from("fin_entries").select("id,descricao,vencimento,pago_em,forma").eq("org_id", org).eq("kind", "saida").not("pago_em", "is", null);
+      if (!j2.error) setPagosFixos((j2.data ?? []) as PagamentoCustoFixo[]);
+    }
   })(); }, [org]);
 
   // "Hoje" em data LOCAL (hojeLocal), nunca UTC: o hoje() de gestao usa
   // toISOString() e, no fuso -03, viraria o dia seguinte depois das 21h.
   const hojeD = hojeLocal();
+  // Custos fixos vencidos (e os que vencem hoje): entram no fluxo do
+  // Hoje como contas a pagar — o lembrete "contas a pagar vencidas"
+  // passa a contá-los, com a mesma regra das outras contas, e a Agenda
+  // mostra os que vencem hoje. Só as ocorrências não pagas entram: a
+  // paga já está no v_fluxo como o lançamento pago.
+  const custosHoje = useMemo(() => {
+    if (!fixos.length) return [];
+    const inicio = somarDias(hojeD, -LIMITE_ATRASO_CUSTO_FIXO_DIAS);
+    return ocorrenciasNoPeriodo(fixos, inicio, hojeD, pagosFixos).filter(o => !o.pago).map(ocorrenciaParaFluxo);
+  }, [fixos, pagosFixos, hojeD]);
+  const fluxoHoje = useMemo(() => [...fl, ...custosHoje], [fl, custosHoje]);
   // "Atenção agora" é o resumo de TODOS os lembretes (src/lib/lembretes.ts):
   // prazos em atraso/alerta, contas e recebimentos vencidos, entregas de
   // fornecedor atrasadas e contratos sem assinar. Antes os prazos não
@@ -78,9 +109,9 @@ export default function Hoje() {
   // PR #36). Os prazos entram como resumo; o detalhe por projeto continua
   // na seção "Prazos", sem card duplicado.
   const atencao = useMemo(() => montarAtencao({
-    projetos: ps ?? [], contratos: ct, compras: cs, fluxo: fl, hoje: hojeD,
+    projetos: ps ?? [], contratos: ct, compras: cs, fluxo: fluxoHoje, hoje: hojeD,
     propostas: qs, contatosFollowup: fw,
-  }), [ps, ct, cs, fl, qs, fw, hojeD]);
+  }), [ps, ct, cs, fluxoHoje, qs, fw, hojeD]);
 
   const proximos = useMemo(() => (ps ?? []).filter(p => (p.stage ?? "lead") !== "posvenda").slice(0, 5), [ps]);
   // Prazos: só o relevante entra no Hoje — em atraso primeiro, depois em
@@ -99,7 +130,7 @@ export default function Hoje() {
   // cópias idênticas do cronograma no banco viravam 3 linhas iguais sem
   // dizer de qual projeto, com link para o Financeiro genérico — e a
   // ordem variava entre carregamentos (achado do teste de 6 dez 2026).
-  const agenda = useMemo(() => montarAgenda({ projetos: ps ?? [], fluxo: fl, hoje: hojeD }), [ps, fl, hojeD]);
+  const agenda = useMemo(() => montarAgenda({ projetos: ps ?? [], fluxo: fluxoHoje, hoje: hojeD }), [ps, fluxoHoje, hojeD]);
 
   if (!ready || !ps) return <div className="w"><Skeleton lines={5} /></div>;
   const dataHoje = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });

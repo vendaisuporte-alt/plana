@@ -46,6 +46,30 @@ export function hojeLocal(d = new Date()): string {
 }
 
 /**
+ * Data de hoje em America/Sao_Paulo, "YYYY-MM-DD" — com o fuso
+ * explícito, não o do ambiente. No navegador hojeLocal() já basta
+ * (usa o offset local), mas no SERVIDOR (Vercel, UTC) hojeLocal()
+ * devolveria a data em UTC: 22h19 em -03 vira 07/12 em UTC (bug do
+ * pagamento da nota no teste do PR #47). Rotas de API que gravam
+ * data de pagamento/recebimento usam esta, nunca toISOString().
+ */
+export function hojeSaoPaulo(d = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
+/**
+ * Uma data "YYYY-MM-DD" como timestamptz ao meio-dia UTC — o mesmo
+ * padrão que a rota da NF já usa para recebido_em. Fatiar os 10
+ * primeiros caracteres devolve a data local em qualquer fuso a oeste
+ * de UTC, sem o dia virar o seguinte depois das 21h (bug do
+ * pagamento da nota no teste do PR #47: pago_em gravado com
+ * toISOString() às 22h19 -03 virou 07/12 em vez de 06/12).
+ */
+export function meioDiaISO(data: string): string {
+  return `${data}T12:00:00.000Z`;
+}
+
+/**
  * Estado do prazo de um projeto.
  * - `planejada`: projects.delivery_date (compromisso da marcenaria).
  * - `desejada`: projects.due_date (data que o cliente pediu).
