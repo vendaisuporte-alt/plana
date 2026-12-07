@@ -6,6 +6,7 @@ import { contractText, renderContractTemplate } from "@/lib/contract";
 import { FORMAS, n2 } from "@/lib/gestao";
 import { filtrarListaCompras, resumoEscolha } from "@/lib/opcoes";
 import { hojeLocal } from "@/lib/prazos";
+import BaixaEstoque from "./BaixaEstoque";
 import { useToast } from "./ui";
 type Ev = (k: string, t: string) => any;
 const hoje = () => new Date().toISOString().slice(0, 10);
@@ -150,6 +151,7 @@ export function Compras({ org, p, ev }: { org: string; p: any; ev: Ev }) {
     <p><b>Compras</b> <span className="m">{l.length} itens, {brl(total)}</span></p>
     {escolha && <p className="m">Proposta aceita: <b>{resumoEscolha(escolha, escolha.opcoes)}</b> — compre só os materiais dessa opção.</p>}
     <p><button className="s" onClick={fromPlan}>Gerar chapas do plano de corte</button></p>
+    <BaixaEstoque org={org} projectId={p.id} />
     <div className="g"><input placeholder="Item (ex.: corrediça soft 45 cm)" value={f.item} onChange={e => setF({ ...f, item: e.target.value })} /><input placeholder="Fornecedor" value={f.fornecedor} onChange={e => setF({ ...f, fornecedor: e.target.value })} />
       <input placeholder="Qtd" value={f.qtd} onChange={e => setF({ ...f, qtd: e.target.value })} /><input placeholder="Custo total R$" value={f.custo} onChange={e => setF({ ...f, custo: e.target.value })} />
       <input type="date" value={f.prazo} onChange={e => setF({ ...f, prazo: e.target.value })} /><button onClick={add}>Adicionar</button></div>
