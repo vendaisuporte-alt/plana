@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { userClient } from "@/lib/supabase";
 import { normName, suggestMatches } from "@/lib/import/match";
 import { inferMaterial, formatCnpj, onlyDigits } from "@/lib/nf/parse";
+import { chaveEntradaNf, normalizarUnidadeNf } from "@/lib/estoque";
 
 export const runtime = "nodejs";
 
@@ -56,7 +57,10 @@ export async function POST(req: NextRequest) {
   const savedRows = (await sb.from("material_mappings").select("imported_name,material_id").eq("org_id", org_id)).data ?? [];
   const saved: Record<string, string> = Object.fromEntries(savedRows.map((x: any) => [x.imported_name, x.material_id]));
 
-  const resumo = { fornecedor_id: supplier_id, materiais_criados: [] as string[], materiais_casados: 0, precos_gravados: 0, compras_criadas: 0, avisos: [] as string[] };
+  const resumo = { fornecedor_id: supplier_id, materiais_criados: [] as string[], materiais_casados: 0, precos_gravados: 0, compras_criadas: 0, estoque_entradas: 0, avisos: [] as string[] };
+  // Estoque (migration 0019): a tabela pode ainda não existir — nesse
+  // caso a NF continua normalmente e só avisa uma vez, no fim.
+  let estoqueIndisponivel = false;
 
   for (const raw of itens) {
     const descricao = String(raw.descricao ?? "").trim();
@@ -142,6 +146,40 @@ export async function POST(req: NextRequest) {
       if (!r.error) resumo.compras_criadas++;
       else resumo.avisos.push(`Compra de "${descricao}" não foi criada: ${r.error.message}`);
     } else resumo.avisos.push(`"${descricao}" ficou sem valor — material conferido, mas sem preço nem compra.`);
+
+    // --- Estoque: a NF alimenta o estoque (entrada por item, com o custo
+    // unitário da NF e o fornecedor da NF). Idempotente: confirmar a
+    // mesma NF 2× não duplica a entrada (chave = data + nº + material +
+    // valor total). Se a migration 0019 ainda não foi aplicada, só avisa
+    // — a NF nunca trava por causa do estoque. ---
+    if (material && quantidade > 0 && !estoqueIndisponivel) {
+      const chave = chaveEntradaNf({ dataEmissao, numero, material_id: material.id, valorTotal });
+      const existentes = await sb.from("stock_movements").select("id").eq("org_id", org_id)
+        .eq("material_id", material.id).eq("source", "nf").eq("source_id", chave).limit(1);
+      if (existentes.error && /stock_movements/i.test(existentes.error.message)) {
+        estoqueIndisponivel = true;
+      } else if (!existentes.error && !(existentes.data ?? []).length) {
+        // A consulta já filtra por material + source + source_id: se não
+        // voltou nada, esta NF ainda não alimentou o estoque deste material.
+        const unidadeNf = normalizarUnidadeNf(raw.unidade);
+        const unidadeMaterial = material.unit ?? "un";
+        const notes = `NF ${numero ?? "s/n"}` + (unidadeNf !== unidadeMaterial
+          ? ` · unidade da NF (${raw.unidade ?? "?"}) difere da unidade do material (${unidadeMaterial}) — conferir a quantidade`
+          : "");
+        const r = await sb.from("stock_movements").insert({
+          org_id, material_id: material.id, supplier_id, type: "entrada", quantity: quantidade,
+          unit_cost: valorUnitario, source: "nf", source_id: chave, notes,
+        });
+        if (!r.error) resumo.estoque_entradas++;
+        else if (/duplicate|unique/i.test(r.error.message)) { /* já registrado: não duplica */ }
+        else if (/stock_movements/i.test(r.error.message)) estoqueIndisponivel = true;
+        else resumo.avisos.push(`Entrada no estoque de "${descricao}" não foi registrada: ${r.error.message}`);
+      }
+    }
+  }
+
+  if (estoqueIndisponivel) {
+    resumo.avisos.push("Estoque não atualizado — aplique a migration supabase/0019_estoque.sql no Supabase para as NFs alimentarem o estoque.");
   }
 
   return NextResponse.json({ ok: true, ...resumo });
