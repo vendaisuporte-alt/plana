@@ -20,6 +20,7 @@ import { db } from "@/lib/browser";
 import { useToast } from "./ui";
 import { hojeLocal, fmtDataBR } from "@/lib/prazos";
 import { fmtDataHora } from "@/lib/proposta";
+import { proximoPassoDoRegistro, registrosDoProjeto, type RegistroComercial } from "@/lib/registro-comercial";
 import {
   estadoFollowup, textoFollowup, mensagemFollowup, linkWhatsApp,
   rotuloProjeto, textoRegistroContato, KIND_FOLLOWUP, KIND_FOLLOWUP_RESPOSTA,
@@ -31,15 +32,21 @@ export default function FollowupProposta({ org, p, quote, onRegistrado }: {
 }) {
   const toast = useToast();
   const [contatos, setContatos] = useState<FollowupContato[] | null>(null);
+  const [comerciais, setComerciais] = useState<RegistroComercial[]>([]);
   const [texto, setTexto] = useState("");
   const [canalUsado, setCanalUsado] = useState<"WhatsApp" | "Cópia" | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [salvando, setSalvando] = useState(false);
 
   const carregar = async () => {
-    const r = await db().from("interactions").select("id,project_id,kind,body,created_at")
-      .eq("project_id", p.id).like("kind", "followup%").order("created_at", { ascending: true });
+    const [r, rc] = await Promise.all([
+      db().from("interactions").select("id,project_id,kind,body,created_at")
+        .eq("project_id", p.id).like("kind", "followup%").order("created_at", { ascending: true }),
+      db().from("interactions").select("id,project_id,kind,body,created_at")
+        .eq("project_id", p.id).like("kind", "comercial%").order("created_at", { ascending: true }),
+    ]);
     setContatos(r.error ? [] : (r.data ?? []));
+    setComerciais(rc.error ? [] : (rc.data ?? []));
   };
   useEffect(() => { carregar(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [p.id, quote?.id]);
 
@@ -64,6 +71,19 @@ export default function FollowupProposta({ org, p, quote, onRegistrado }: {
 
   if (!quote || quote.status !== "enviada") return null;
   if (contatos === null || !estado) return <p className="m">Carregando follow-up…</p>;
+
+  // Houve conversa registrada depois do envio: o próximo passo
+  // contextual do registro rápido (logo abaixo) substitui a cadência
+  // genérica 3/7/15 — sem dois painéis pedindo contatos diferentes.
+  // Registro anterior ao envio (versão nova) não pausa nada.
+  const comerciaisDoProjeto = registrosDoProjeto(comerciais, p.id);
+  const ultimoComercial = comerciaisDoProjeto.length ? comerciaisDoProjeto[comerciaisDoProjeto.length - 1] : null;
+  const passoComercial = ultimoComercial ? proximoPassoDoRegistro(ultimoComercial.body) : null;
+  if (ultimoComercial?.created_at && quote.created_at
+      && new Date(ultimoComercial.created_at).getTime() >= new Date(quote.created_at).getTime()) {
+    return <p className="m" style={{ marginTop: 6 }}>Follow-up genérico pausado — houve registro comercial depois do envio
+      {passoComercial ? <>; próximo passo: {passoComercial.acao} em {fmtDataBR(passoComercial.data)}</> : null}.</p>;
+  }
 
   if (estado.estado === "sem-proposta") return null;
   if (estado.estado === "respondido") {

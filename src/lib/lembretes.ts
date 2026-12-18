@@ -16,11 +16,12 @@
 import { estadoPrazo, diasDeAtraso, hojeLocal } from "./prazos";
 import { brl } from "./pricing";
 import { round2 } from "./gestao";
-import { lembretesFollowup, rotuloProjeto, type FollowupQuote, type FollowupContato } from "./followup";
+import { lembretesFollowup, ultimasPropostasEnviadas, rotuloProjeto, diaLocal, type FollowupQuote, type FollowupContato } from "./followup";
+import { lembretesRegistroComercial, ultimoRegistroPorProjeto, type RegistroComercial } from "./registro-comercial";
 
 export type Lembrete = {
   id: string;
-  tipo: "prazo-atraso" | "prazo-alerta" | "contrato" | "fornecedor" | "conta" | "recebimento" | "followup";
+  tipo: "prazo-atraso" | "prazo-alerta" | "contrato" | "fornecedor" | "conta" | "recebimento" | "followup" | "comercial";
   cor: "r" | "y";
   titulo: string;
   detalhe?: string;
@@ -245,6 +246,9 @@ export function montarAtencao(args: {
   propostas?: FollowupQuote[];
   /** Contatos de follow-up registrados (interactions kind followup%). */
   contatosFollowup?: FollowupContato[];
+  /** Registros comerciais rápidos (interactions kind comercial-%) —
+   *  opcional: sem eles, nenhum lembrete comercial aparece. */
+  registrosComerciais?: RegistroComercial[];
   hoje?: string;
 }): Lembrete[] {
   const hoje = args.hoje ?? hojeLocal();
@@ -277,11 +281,34 @@ export function montarAtencao(args: {
     href: "#prazos",
   });
   out.push(...limitar(lembretesContrato(args.projetos, args.contratos), "/app/projetos", "contrato sem assinar", "contratos sem assinar"));
+  // Registro rápido comercial (src/lib/registro-comercial.ts): só o
+  // próximo passo vencido (ou de hoje) do registro mais recente de
+  // cada projeto entra no Hoje — o futuro fica na aba Orçamento.
+  const registros = args.registrosComerciais ?? [];
+  if (registros.length) {
+    const rc = lembretesRegistroComercial({ registros, projetos: args.projetos, hoje })
+      .map(({ projectId: _projectId, ...r }) => ({ ...r, tipo: "comercial" as const }));
+    out.push(...limitar(rc, "/app/projetos", "próximo passo comercial", "próximos passos comerciais"));
+  }
   // Follow-up de propostas paradas (src/lib/followup.ts): só as devidas
   // entram no Hoje — as que aguardam o próximo contato aparecem na aba
   // Orçamento do projeto. 3º contato em vermelho, 1º/2º em amarelo.
+  // Projeto com registro comercial DEPOIS do envio da proposta sai do
+  // follow-up genérico: houve conversa e o próximo passo contextual
+  // (acima, quando vence) substitui a cadência 3/7/15 — sem lembrete
+  // duplicado nem contraditório. Registro anterior ao envio (versão
+  // nova reenviada) não suprime nada.
   if (args.propostas) {
+    const ultimos = ultimoRegistroPorProjeto(registros);
+    const envioPorProjeto = new Map(ultimasPropostasEnviadas(args.propostas).map(q => [q.project_id, diaLocal(q.created_at)]));
+    const suprimidos = new Set<string>();
+    for (const [projectId, registro] of ultimos) {
+      const envio = envioPorProjeto.get(projectId);
+      const registradoEm = diaLocal(registro.created_at);
+      if (envio && registradoEm && registradoEm >= envio) suprimidos.add(projectId);
+    }
     const fw = lembretesFollowup({ quotes: args.propostas, contatos: args.contatosFollowup ?? [], hoje })
+      .filter(f => !suprimidos.has(f.id.replace("followup-", "")))
       .map(f => ({ ...f, tipo: "followup" as const }));
     out.push(...limitar(fw, "/app/projetos", "proposta parada", "propostas paradas"));
   }

@@ -34,7 +34,7 @@ export default function Hoje() {
   const { org, ready } = useOrg();
   const [ps, setPs] = useState<any[] | null>(null); const [fl, setFl] = useState<Fluxo[]>([]);
   const [cs, setCs] = useState<any[]>([]); const [ct, setCt] = useState<any[] | null>(null); const [err, setErr] = useState("");
-  const [qs, setQs] = useState<any[]>([]); const [fw, setFw] = useState<any[]>([]);
+  const [qs, setQs] = useState<any[]>([]); const [fw, setFw] = useState<any[]>([]); const [rc, setRc] = useState<any[]>([]);
   // Custos fixos (migration 0020): sem a tabela, o lembrete some.
   const [fixos, setFixos] = useState<CustoFixo[]>([]); const [pagosFixos, setPagosFixos] = useState<PagamentoCustoFixo[]>([]);
   // Todas as propostas + aditivos aprovados: o resumo do Funil soma o
@@ -62,14 +62,17 @@ export default function Hoje() {
     // Follow-up de propostas paradas (src/lib/followup.ts): propostas
     // enviadas + contatos de follow-up registrados. Best-effort: se a
     // consulta falhar, o lembrete some — nunca se inventa pendência.
-    const [e, f, g, h] = await Promise.all([
+    const [e, f, f2, g, h] = await Promise.all([
       db().from("quotes").select("id,project_id,status,total,version,created_at,projects(title,name)").eq("org_id", org).eq("status", "enviada"),
       db().from("interactions").select("id,project_id,kind,body,created_at").eq("org_id", org).like("kind", "followup%"),
+      // Registros comerciais rápidos, para o próximo passo vencido no Hoje.
+      db().from("interactions").select("id,project_id,kind,body,created_at").eq("org_id", org).like("kind", "comercial%"),
       db().from("quotes").select("project_id,total,status,version").eq("org_id", org),
       db().from("change_orders").select("project_id,amount").eq("org_id", org).eq("status", "aprovado"),
     ]);
     setQs((e.data ?? []).map((row: any) => ({ ...row, project: row.projects ?? null })));
     setFw(f.error ? [] : (f.data ?? []));
+    setRc(f2.error ? [] : (f2.data ?? []));
     setQsAll(g.error ? [] : (g.data ?? []));
     setAdsAll(h.error ? [] : (h.data ?? []));
     // Custos fixos vencidos (src/lib/custos-fixos.ts): sem a migration
@@ -110,8 +113,8 @@ export default function Hoje() {
   // na seção "Prazos", sem card duplicado.
   const atencao = useMemo(() => montarAtencao({
     projetos: ps ?? [], contratos: ct, compras: cs, fluxo: fluxoHoje, hoje: hojeD,
-    propostas: qs, contatosFollowup: fw,
-  }), [ps, ct, cs, fluxoHoje, qs, fw, hojeD]);
+    propostas: qs, contatosFollowup: fw, registrosComerciais: rc,
+  }), [ps, ct, cs, fluxoHoje, qs, fw, rc, hojeD]);
 
   const proximos = useMemo(() => (ps ?? []).filter(p => (p.stage ?? "lead") !== "posvenda").slice(0, 5), [ps]);
   // Prazos: só o relevante entra no Hoje — em atraso primeiro, depois em
