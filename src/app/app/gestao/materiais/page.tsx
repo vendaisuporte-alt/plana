@@ -17,7 +17,7 @@ import NfImport from "@/components/NfImport";
 // "sem preço" e a importação não inventa valor para ele.
 const TIPOS = { chapa: "Chapa", ferragem: "Ferragem", fita: "Fita de borda", outros: "Outros" } as const;
 const UNIDADES: Record<string, string> = { chapa: "chapa", ferragem: "un", fita: "m", outros: "un" };
-const empty = { name: "", type: "chapa" as keyof typeof TIPOS, thickness_mm: "" };
+const empty = { name: "", type: "chapa" as keyof typeof TIPOS, thickness_mm: "", cortecloud_id: "" };
 
 export default function Materiais() {
   const toast = useToast(); const { org } = useGestaoOrg();
@@ -33,6 +33,9 @@ export default function Materiais() {
   const [semEstoque, setSemEstoque] = useState(false);
   const [projNomes, setProjNomes] = useState<Record<string, string>>({});
   const [aj, setAj] = useState({ material_id: "", tipo: "entrada" as "entrada" | "saida" | "ajuste", quantidade: "", custo: "", motivo: "inicial", nota: "" });
+  // Ponte CorteCloud v1: edição do "ID no CorteCloud" por material
+  // (materials.cortecloud_id, migration 0021) — texto digitado por card.
+  const [ccEdit, setCcEdit] = useState<Record<string, string>>({});
 
   const load = async () => {
     const m = await db().from("materials").select("*").eq("org_id", org!).order("name");
@@ -58,9 +61,21 @@ export default function Materiais() {
 
   async function save() {
     if (!f.name.trim()) return toast("Informe o nome do material.", "err");
-    const r = await db().from("materials").insert({ org_id: org, name: f.name.trim(), type: f.type, unit: UNIDADES[f.type], thickness_mm: f.thickness_mm ? num(f.thickness_mm) : null });
+    // cortecloud_id só entra quando preenchido: sem a migration 0021 a
+    // coluna não existe e o cadastro comum continua funcionando.
+    const r = await db().from("materials").insert({ org_id: org, name: f.name.trim(), type: f.type, unit: UNIDADES[f.type], thickness_mm: f.thickness_mm ? num(f.thickness_mm) : null, ...(f.cortecloud_id.trim() ? { cortecloud_id: f.cortecloud_id.trim() } : {}) });
     if (r.error) return toast(r.error.message, "err");
     setF(empty); setOpen(false); load(); toast("Material cadastrado");
+  }
+  // Salva (ou limpa) o ID do material no catálogo da central do CorteCloud.
+  // É esse ID que a exportação do projeto manda em material.id; sem ele, a
+  // peça fica pendente na prévia e o arquivo não é gerado.
+  async function saveCorteCloudId(m: any) {
+    const valor = (ccEdit[m.id] ?? m.cortecloud_id ?? "").trim();
+    const r = await db().from("materials").update({ cortecloud_id: valor || null }).eq("id", m.id).eq("org_id", org!);
+    if (r.error) return toast(/cortecloud_id/i.test(r.error.message) ? "Cadastro de ID no CorteCloud ainda não ativo — aplique a migration supabase/0021_cortecloud.sql no Supabase." : r.error.message, "err");
+    setCcEdit(s => { const n = { ...s }; delete n[m.id]; return n; });
+    load(); toast(valor ? "ID no CorteCloud salvo" : "ID no CorteCloud removido");
   }
   async function savePrice() {
     if (!pf.material_id || !pf.price) return toast("Escolha o material e o preço.", "err");
@@ -133,6 +148,14 @@ export default function Materiais() {
             {veioDe ? <span className="m">Veio de: {veioDe}</span> : null}
             {saldo?.ultima ? <span className="m">Última movimentação: {dataBRDeTimestamp(saldo.ultima.created_at)} · {rotuloMovimentacao(saldo.ultima)} · {Math.abs(Number(saldo.ultima.quantity) || 0)} {m.unit}{saldo.ultima.project_id ? ` · ${projNomes[saldo.ultima.project_id] ?? "projeto"}` : ""}</span> : <span className="m">Sem movimentação — estoque zero. Registre a entrada inicial abaixo.</span>}
           </>}
+          {/* Ponte CorteCloud: ID deste material no catálogo da central.
+             Sem ID, as peças deste material não entram na exportação. */}
+          <span className="m" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
+            ID no CorteCloud: {m.cortecloud_id ? <b>{m.cortecloud_id}</b> : "não cadastrado"}
+            <input style={{ maxWidth: 180 }} placeholder="ID na central" value={ccEdit[m.id] ?? m.cortecloud_id ?? ""}
+              onChange={e => setCcEdit(s => ({ ...s, [m.id]: e.target.value }))} aria-label={`ID no CorteCloud de ${m.name}`} />
+            <button className="s" onClick={() => saveCorteCloudId(m)}>Salvar ID</button>
+          </span>
         </div>;
       })}
       {!lista.length && <p className="m">Nenhum material ainda. Cadastre os materiais que você mais usa — chapas, ferragens e fita — ou importe um projeto e crie a partir dos nomes que vierem dele.</p>}
@@ -188,6 +211,8 @@ export default function Materiais() {
         {(Object.keys(TIPOS) as (keyof typeof TIPOS)[]).map(k => <option key={k} value={k}>{TIPOS[k]}</option>)}
       </select></label>
       <label className="m">Espessura (mm)<input value={f.thickness_mm} onChange={e => setF({ ...f, thickness_mm: e.target.value })} placeholder="15" /></label>
+      <label className="m">ID no CorteCloud (opcional)<input value={f.cortecloud_id} onChange={e => setF({ ...f, cortecloud_id: e.target.value })} placeholder="ID do material no catálogo da central" /></label>
+      <p className="m">O ID no CorteCloud é o código deste material no catálogo da central onde o serviço será produzido. Sem ele, as peças deste material não entram na exportação para o CorteCloud. Dá para preencher depois, no cartão do material.</p>
       <p className="m">Depois de salvar, adicione o preço por fornecedor no formulário acima. A unidade segue o tipo: chapa, unidade ou metro.</p>
     </Drawer>
   </div>;

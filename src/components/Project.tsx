@@ -11,6 +11,7 @@ import { statusProposta } from "@/lib/proposta";
 import { calcularOpcao, resumoEscolha, descontoValido, DESCONTO_SEM_MONTAGEM_PADRAO, type OpcaoOrcamento } from "@/lib/opcoes";
 import { useToast, DecimalInput } from "./ui";
 import ImportWizard from "./ImportWizard";
+import ExportarCorteCloud from "./ExportarCorteCloud";
 import ArquivosProjeto from "./ArquivosProjeto";
 import PrazosProjeto from "./PrazosProjeto";
 import { abaInicialProjeto, lerAbaSalva, salvarAba, abaDaUrl, ABAS_PROJETO } from "@/lib/abas";
@@ -220,7 +221,9 @@ export default function Project({ org, p, onSaved, abaInicial }: { org: string; 
       <p className="m">Projeto feito no Promob ou no SketchUp? <button className="s" onClick={() => setTab("importar")}>Importar projeto →</button> O sistema lê as peças, concilia os materiais e calcula o custo com os preços reais.</p>
     </div>}
 
-    {tab === "importar" && <div className="card"><ImportWizard org={org} projectId={p.id} /></div>}
+    {tab === "importar" && <div><div className="card"><ImportWizard org={org} projectId={p.id} /></div>
+      {/* Ponte CorteCloud v1: exporta as peças lidas na importação. */}
+      <ExportarCorteCloud org={org} projectId={p.id} /></div>}
 
     {tab === "arquivos" && <div className="card"><ArquivosProjeto org={org} projectId={p.id} onIrParaTab={setTab} /></div>}
 
@@ -230,6 +233,8 @@ export default function Project({ org, p, onSaved, abaInicial }: { org: string; 
 
     {tab === "producao" && <div>
       {stageIdx < 3 && <div className="locked"><b>Produção começa na etapa Aprovado.</b><p className="m" style={{ margin: "6px 0 0" }}>Antes disso, finalize a visita, o orçamento e o contrato. As compras e a produção abaixo já podem ser consultadas, mas só fazem sentido depois da aprovação.</p></div>}
+      {/* Ponte CorteCloud v1: o corte na central começa por aqui. */}
+      <ExportarCorteCloud org={org} projectId={p.id} />
       <div className="card"><Compras org={org} p={p} ev={ev} /></div>
       <div className="card"><Producao org={org} p={p} ev={ev} /></div>
     </div>}
