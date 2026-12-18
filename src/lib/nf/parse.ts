@@ -7,7 +7,8 @@
 // Formatos que o parser entende (texto extraído do PDF):
 // - DANFE/NF-e: emitente + CNPJ, "Nº 000.123.456", "DATA DE EMISSÃO
 //   05/12/2026", tabela de itens (descrição, quantidade, unidade, valor
-//   unitário, valor total) e "VALOR TOTAL DA NOTA".
+//   unitário, valor total), "VALOR TOTAL DA NOTA" e o vencimento da
+//   seção FATURA/DUPLICATA ("Vencimento 15/01/2027").
 // - Nota/fatura simples de fornecedor: linhas "2 x R$ 189,90 = R$ 379,80"
 //   ou "2 CH MDF ... 189,90 379,80".
 import { brl2 } from "@/lib/gestao";
@@ -27,6 +28,10 @@ export type NfParsed = {
   fornecedorCnpj: string | null; // só dígitos, 14
   numero: string | null;
   dataEmissao: string | null; // YYYY-MM-DD
+  /** Vencimento da NF (seção FATURA/DUPLICATA do DANFE), YYYY-MM-DD ou
+   *  null quando a NF não traz um — nunca inventado: sem ele, a revisão
+   *  mostra o campo vazio e a confirmação grava a compra sem vencimento. */
+  vencimento: string | null;
   total: number | null;
   itens: NfItem[];
   avisos: string[];
@@ -107,21 +112,47 @@ function findNumero(lines: string[]): string | null {
   return null;
 }
 
+function dataBRParaISO(d: string, m: string, y: string): string | null {
+  const dd = Number(d), mm = Number(m), yy = Number(y);
+  if (dd < 1 || dd > 31 || mm < 1 || mm > 12 || yy < 1900 || yy > 2100) return null;
+  return `${yy}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+}
+
 function findData(lines: string[]): string | null {
-  const toIso = (d: string, m: string, y: string) => {
-    const dd = Number(d), mm = Number(m), yy = Number(y);
-    if (dd < 1 || dd > 31 || mm < 1 || mm > 12 || yy < 1900 || yy > 2100) return null;
-    return `${yy}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
-  };
   const dateRe = /(\d{2})\/(\d{2})\/(\d{4})/;
   for (let i = 0; i < lines.length; i++) {
     if (/emiss/i.test(lines[i])) {
       for (let j = i; j < Math.min(lines.length, i + 3); j++) {
-        const m = lines[j].match(dateRe); if (m) { const iso = toIso(m[1], m[2], m[3]); if (iso) return iso; }
+        const m = lines[j].match(dateRe); if (m) { const iso = dataBRParaISO(m[1], m[2], m[3]); if (iso) return iso; }
       }
     }
   }
-  for (const l of lines) { const m = l.match(dateRe); if (m) { const iso = toIso(m[1], m[2], m[3]); if (iso) return iso; } }
+  for (const l of lines) { const m = l.match(dateRe); if (m) { const iso = dataBRParaISO(m[1], m[2], m[3]); if (iso) return iso; } }
+  return null;
+}
+
+// Vencimento da NF (seção FATURA / DUPLICATA do DANFE): a data que vem
+// depois da palavra "Vencimento" (na mesma linha ou nas 2 seguintes),
+// ou, sem ela, a primeira data válida da tabela de duplicatas. A data
+// de emissão nunca é usada como vencimento — sem vencimento no texto,
+// volta null e a revisão mostra o campo vazio.
+function findVencimento(lines: string[]): string | null {
+  const dateRe = /(\d{2})\/(\d{2})\/(\d{4})/;
+  for (let i = 0; i < lines.length; i++) {
+    if (/vencimento/i.test(lines[i])) {
+      for (let j = i; j < Math.min(lines.length, i + 3); j++) {
+        const m = lines[j].match(dateRe);
+        if (m) { const iso = dataBRParaISO(m[1], m[2], m[3]); if (iso) return iso; }
+      }
+    }
+  }
+  const dup = lines.findIndex(l => /fatura|duplicata/i.test(l));
+  if (dup >= 0) {
+    for (let j = dup + 1; j < Math.min(lines.length, dup + 6); j++) {
+      const m = lines[j].match(dateRe);
+      if (m) { const iso = dataBRParaISO(m[1], m[2], m[3]); if (iso) return iso; }
+    }
+  }
   return null;
 }
 
@@ -197,12 +228,13 @@ function parseItemLine(l: string): NfItem | null {
 export function parseNfText(text: string): NfParsed {
   const lines = cleanLines(text ?? "");
   const avisos: string[] = [];
-  if (!lines.length) return { fornecedorNome: null, fornecedorCnpj: null, numero: null, dataEmissao: null, total: null, itens: [], avisos: ["Não foi possível extrair texto do arquivo."] };
+  if (!lines.length) return { fornecedorNome: null, fornecedorCnpj: null, numero: null, dataEmissao: null, vencimento: null, total: null, itens: [], avisos: ["Não foi possível extrair texto do arquivo."] };
   const cnpjLine = lines.findIndex(l => /\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|(?<!\d)\d{14}(?!\d)/.test(l) && validCnpj((l.match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/) ?? l.match(/(?<!\d)\d{14}(?!\d)/) ?? [""])[0]));
   const fornecedorCnpj = cnpjLine >= 0 ? onlyDigits((lines[cnpjLine].match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/) ?? lines[cnpjLine].match(/(?<!\d)\d{14}(?!\d)/) ?? [""])[0]) : null;
   const fornecedorNome = cnpjLine >= 0 ? findEmitente(lines, cnpjLine) : null;
   const numero = findNumero(lines);
   const dataEmissao = findData(lines);
+  const vencimento = findVencimento(lines);
   let total = findTotal(lines);
   const itens: NfItem[] = [];
   for (const l of lines) { const it = parseItemLine(l); if (it) itens.push(it); }
@@ -222,7 +254,7 @@ export function parseNfText(text: string): NfParsed {
     if (soma > 0 && Math.abs(soma - total) > Math.max(1, total * 0.02))
       avisos.push(`A soma dos itens (${brl2(soma)}) não bate com o total da nota (${brl2(total)}) — confira os itens na revisão.`);
   }
-  return { fornecedorNome, fornecedorCnpj, numero, dataEmissao, total, itens: unicos, avisos };
+  return { fornecedorNome, fornecedorCnpj, numero, dataEmissao, vencimento, total, itens: unicos, avisos };
 }
 
 // Inferência de cadastro para um item sem material correspondente: tipo e

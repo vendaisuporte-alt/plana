@@ -46,7 +46,10 @@ export type CompraLembrete = {
 };
 export type FluxoLembrete = {
   kind: "entrada" | "saida";
-  vencimento: string;
+  /** Vencimento real ou null quando não há um — sem vencimento, nunca
+   *  vencido (vencidoFluxo exige vencimento) e nunca no prazo de um
+   *  período: a linha fica fora das contas de vencido, sem inventar data. */
+  vencimento: string | null;
   pago_em?: string | null;
   valor: number | string;
 };
@@ -193,7 +196,7 @@ export function resumoFinanceiro(
       if (f.kind !== kind || !vencidoFluxo(f, hoje)) continue;
       qtd++;
       total += round2(Number(f.valor) || 0);
-      maiorAtraso = Math.max(maiorAtraso, diasDeAtraso(f.vencimento, hoje));
+      maiorAtraso = Math.max(maiorAtraso, diasDeAtraso(f.vencimento as string, hoje));
     }
     return { qtd, total: round2(total), maiorAtraso };
   };

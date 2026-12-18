@@ -60,7 +60,7 @@ const linha = (o: Partial<LinhaCompra> & { id: string }): LinhaCompra => ({
 // 4 · Normalização do número: caixa e espaços não separam a nota;
 // "000123" e "123" continuam notas diferentes.
 {
-  check("normalizarNf ignora caixa e espaços", normalizarNf(" 123456 ") === "123456" && normalizarNf("nf-123") === "NF-123");
+  check("normalizarNf ignora caixa e espaços", normalizarNf(" 123456 ") === "123456" && normalizarNf("nf-123") === "NF123");
   check("normalizarNf vazio -> null", normalizarNf("") === null && normalizarNf("   ") === null && normalizarNf(null) === null);
   const l = [
     linha({ id: "d1", supplier_id: "s1", nf: " 123456 ", custo: 10 }),
@@ -158,6 +158,29 @@ const linha = (o: Partial<LinhaCompra> & { id: string }): LinhaCompra => ({
     linha({ id: "h5", supplier_id: "s1", nf: "F", custo: 2, nf_foto: "org/nfs/x.jpg" }),
   ], HOJE);
   check("foto da NF é a da primeira linha que tem", foto[0].fotoNfLinhaId === "h5", foto[0].fotoNfLinhaId);
+}
+
+// 9 · Normalização do número da NF: pontuação e espaços somem, os
+// dígitos ficam — ".123.457", "123.457" e "123457" são a mesma nota
+// (a duplicata ".123.457" do teste da NF por foto); "000123" e "123"
+// continuam notas diferentes.
+{
+  check("ponto inicial some", normalizarNf(".123.457") === "123457", normalizarNf(".123.457"));
+  check("pontos no meio somem", normalizarNf("123.457") === "123457", normalizarNf("123.457"));
+  check("sem ponto é igual", normalizarNf("123457") === "123457");
+  check("traço e espaços somem", normalizarNf(" NF-123 ") === "NF123", normalizarNf(" NF-123 "));
+  check("caixa não importa", normalizarNf("nf123") === "NF123");
+  check("zeros à esquerda ficam", normalizarNf("000123") === "000123" && normalizarNf("000123") !== normalizarNf("123"));
+  check("vazio -> null", normalizarNf("") === null && normalizarNf("  ") === null && normalizarNf(null) === null);
+  const agrupadas = agruparNotas([
+    linha({ id: "n1", supplier_id: "s1", nf: ".123.457", custo: 100 }),
+    linha({ id: "n2", supplier_id: "s1", nf: "123457", custo: 50 }),
+    linha({ id: "n3", supplier_id: "s1", nf: "000123", custo: 10 }),
+    linha({ id: "n4", supplier_id: "s1", nf: "123", custo: 20 }),
+  ], HOJE);
+  check("'.123.457' e '123457' viram 1 nota", agrupadas.length === 3, agrupadas.map(n => n.nf));
+  check("a nota agrupada soma as 2 linhas", agrupadas.find(n => n.nf === "123457")?.total === 150, agrupadas);
+  check("'000123' e '123' continuam separadas", agrupadas.some(n => n.nf === "000123") && agrupadas.some(n => n.nf === "123"), agrupadas.map(n => n.nf));
 }
 
 console.log(`\n${ok} ok, ${fail} falhou(ram)`);

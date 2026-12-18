@@ -38,7 +38,7 @@ function toNum(v: unknown): number | null {
 }
 
 const VISAO_PROMPT = `Você lê uma foto de nota fiscal brasileira (NF-e/DANFE ou nota de fornecedor de marcenaria) e extrai os dados EXATAMENTE como estão escritos. Não invente nenhum valor: o que não estiver legível, devolva null. Responda SÓ com JSON neste formato:
-{"fornecedor_nome": "nome ou null", "fornecedor_cnpj": "só dígitos, 14, ou null", "numero": "número da NF ou null", "data_emissao": "DD/MM/AAAA ou null", "total": 1234.56 ou null, "itens": [{"descricao": "texto", "quantidade": 2, "unidade": "CH|UN|M|M2|PC|KG|CX", "valor_unitario": 189.90 ou null, "valor_total": 379.80 ou null}]}
+{"fornecedor_nome": "nome ou null", "fornecedor_cnpj": "só dígitos, 14, ou null", "numero": "número da NF ou null", "data_emissao": "DD/MM/AAAA ou null", "vencimento": "DD/MM/AAAA da duplicata/fatura ou null", "total": 1234.56 ou null, "itens": [{"descricao": "texto", "quantidade": 2, "unidade": "CH|UN|M|M2|PC|KG|CX", "valor_unitario": 189.90 ou null, "valor_total": 379.80 ou null}]}
 Regras: quantidade e valores são números (use ponto decimal); valor_total = quantidade × valor_unitário quando os dois estiverem legíveis; se um item não tiver valor legível, deixe null em vez de calcular.`;
 
 function parseVisaoJson(raw: string): NfParsed {
@@ -64,7 +64,7 @@ function parseVisaoJson(raw: string): NfParsed {
   return {
     fornecedorNome: typeof j.fornecedor_nome === "string" && j.fornecedor_nome.trim() ? j.fornecedor_nome.trim() : null,
     fornecedorCnpj, numero: typeof j.numero === "string" && j.numero.trim() ? j.numero.trim().replace(/^0+/, "") || null : (typeof j.numero === "number" ? String(j.numero) : null),
-    dataEmissao: toIsoDate(j.data_emissao), total: toNum(j.total), itens, avisos,
+    dataEmissao: toIsoDate(j.data_emissao), vencimento: toIsoDate(j.vencimento), total: toNum(j.total), itens, avisos,
   };
 }
 
@@ -152,7 +152,7 @@ async function lerNf(req: NextRequest) {
 
   return NextResponse.json({
     modo, arquivo: { nome: file.name, tipo: isPdf ? "pdf" : "imagem" },
-    fornecedor, numero: parsed.numero, data_emissao: parsed.dataEmissao, total: parsed.total,
+    fornecedor, numero: parsed.numero, data_emissao: parsed.dataEmissao, vencimento: parsed.vencimento, total: parsed.total,
     itens, avisos: parsed.avisos,
   });
 }

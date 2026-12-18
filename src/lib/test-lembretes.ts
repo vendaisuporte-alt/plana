@@ -110,6 +110,10 @@ const p = (over: Partial<ProjetoLembrete> & { id: string }): ProjetoLembrete => 
   check("total do recebimento R$ 2000", r.recebimentos.total === 2000, r.recebimentos);
   check("paga não conta (nem vencida)", resumoFinanceiro([{ kind: "saida", vencimento: "2026-12-01", pago_em: "2026-12-02", valor: 1 }], HOJE).contas.qtd === 0);
   check("nada vencido -> zero", resumoFinanceiro([], HOJE).contas.qtd === 0 && resumoFinanceiro([], HOJE).recebimentos.qtd === 0);
+  // Sem vencimento (compra vinda de NF sem vencimento — migration 0020):
+  // nunca é vencida, então nunca entra no lembrete do Hoje.
+  check("sem vencimento não é vencida", resumoFinanceiro([{ kind: "saida", vencimento: null, pago_em: null, valor: 1438.1 }], HOJE).contas.qtd === 0);
+  check("sem vencimento não entra no recebimento vencido", resumoFinanceiro([{ kind: "entrada", vencimento: null, pago_em: null, valor: 500 }], HOJE).recebimentos.qtd === 0);
 }
 
 // 6 · montarAtencao: ordem, resumo e silêncio.

@@ -167,5 +167,33 @@ const f = (over: Partial<Fluxo> & { id: string }): Fluxo => ({
   check("0,1 + 0,2 = 0,30", r.recebido === 0.3, r);
 }
 
+// 10 · Sem vencimento: a saída não paga sem vencimento (compra vinda
+// de NF sem vencimento — migration 0020) não é vencida nem "no prazo"
+// de um período: fica no grupo próprio, com o total, sem herdar a
+// data de criação como vencimento (o que a view antiga fazia).
+{
+  const fx = { inicio: "2026-12-01", fim: "2026-12-31" };
+  const fluxo = [
+    f({ id: "sv1", origem: "compra", kind: "saida", descricao: "NF sem vencimento", valor: 1438.1, vencimento: null }),
+    f({ id: "sv2", origem: "compra", kind: "saida", descricao: "Com vencimento", valor: 300, vencimento: "2026-12-15" }),
+    f({ id: "sv3", origem: "compra", kind: "saida", descricao: "Vencida", valor: 100, vencimento: "2026-12-01" }),
+  ];
+  const r = aPagar(fluxo, fx, HOJE);
+  check("sem vencimento: 1 item, total certo", r.semVencimento.qtd === 1 && r.semVencimento.total === 1438.1, r.semVencimento);
+  check("sem vencimento não entra no atraso", r.atraso.qtd === 1 && r.atraso.total === 100, r.atraso);
+  check("sem vencimento não entra no prazo", r.noPrazo.qtd === 1 && r.noPrazo.total === 300, r.noPrazo);
+  const saude = resumoSaude(fluxo, HOJE);
+  check("saúde: vencido ignora sem vencimento", saude.vencido === 100, saude);
+  check("saúde: a pagar 30d ignora sem vencimento", saude.aPagar30 === 300, saude);
+  const rec = aReceber([
+    f({ id: "sv4", origem: "recebimento", descricao: "Sem vencimento", valor: 500, vencimento: null }),
+  ], fx, HOJE);
+  check("a receber sem vencimento não entra no período", rec.itens.length === 0 && rec.total === 0, rec);
+  const prev = previsaoFaturamento([
+    f({ id: "sv5", origem: "recebimento", descricao: "Sem vencimento", valor: 500, vencimento: null }),
+  ], HOJE, 30);
+  check("previsão ignora sem vencimento", prev.total === 0 && prev.qtd === 0, prev);
+}
+
 console.log(`\n${ok} ok, ${fail} falhas`);
 if (fail) process.exit(1);
