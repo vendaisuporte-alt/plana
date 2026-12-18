@@ -1,6 +1,6 @@
 // Teste dos lembretes inteligentes do Hoje (src/lib/lembretes.ts) —
 // roda em Node puro.
-// Compilar: npx tsc src/lib/prazos.ts src/lib/pricing.ts src/lib/gestao.ts src/lib/followup.ts src/lib/lembretes.ts src/lib/test-lembretes.ts --outDir /tmp/lembretes-teste --module commonjs --target es2020 --skipLibCheck
+// Compilar: npx tsc src/lib/prazos.ts src/lib/pricing.ts src/lib/gestao.ts src/lib/followup.ts src/lib/registro-comercial.ts src/lib/lembretes.ts src/lib/test-lembretes.ts --outDir /tmp/lembretes-teste --module commonjs --target es2020 --skipLibCheck
 // Rodar: node /tmp/lembretes-teste/test-lembretes.js
 import { diasDeAtraso } from "./prazos";
 import {
@@ -189,6 +189,36 @@ const p = (over: Partial<ProjetoLembrete> & { id: string }): ProjetoLembrete => 
   check("3 itens -> plural", resumoHoje({ n: 3, erro: false }) === "3 itens pedem a sua atenção");
   check("0 itens COM erro -> não diz que está tudo em dia", resumoHoje({ n: 0, erro: true }) === "Não foi possível carregar as pendências.");
   check("itens COM erro -> não diz que está tudo em dia", resumoHoje({ n: 2, erro: true }) === "Não foi possível carregar as pendências.");
+}
+
+// 11 · Registro rápido comercial no Hoje (src/lib/registro-comercial.ts):
+// próximo passo vencido entra; registro depois do envio substitui o
+// follow-up genérico (sem duplicar); registro anterior ao envio, não.
+{
+  const projetos = [p({ id: "p1", name: "Cozinha Planejada", title: "Cozinha", stage: "orcamento" })];
+  const propostas = [
+    { id: "q1", project_id: "p1", status: "enviada", version: 1, total: 20000, created_at: "2026-12-01T10:00:00.000Z", project: { name: "Cozinha Planejada", title: "Cozinha" } },
+  ];
+  const regVencido = [{
+    project_id: "p1", kind: "comercial-pediu-prazo", created_at: "2026-12-03T10:00:00.000Z",
+    body: "Registro comercial — Pediu prazo.\n[proximo-passo: 2026-12-05 | Retomar o contato na data combinada]",
+  }];
+  const l = montarAtencao({ projetos, contratos: [], compras: [], fluxo: [], propostas, contatosFollowup: [], registrosComerciais: regVencido, hoje: HOJE });
+  check("próximo passo vencido entra e follow-up genérico sai (sem duplicar)",
+    l.length === 1 && l[0].tipo === "comercial" && l[0].id === "comercial-p1", l);
+  check("link comercial abre a aba Orçamento", l[0]?.href === "/app/projetos/p1?aba=orcamento", l[0]);
+
+  const regFuturo = [{ ...regVencido[0], body: "[proximo-passo: 2026-12-13 | Retomar o contato na data combinada]" }];
+  const l2 = montarAtencao({ projetos, contratos: [], compras: [], fluxo: [], propostas, contatosFollowup: [], registrosComerciais: regFuturo, hoje: HOJE });
+  check("próximo passo futuro: nada no Hoje (nem follow-up genérico)", l2.length === 0, l2);
+
+  const regAnterior = [{ ...regVencido[0], created_at: "2026-11-28T10:00:00.000Z" }];
+  const l3 = montarAtencao({ projetos, contratos: [], compras: [], fluxo: [], propostas, contatosFollowup: [], registrosComerciais: regAnterior, hoje: HOJE });
+  check("registro anterior ao envio não suprime follow-up da versão nova",
+    l3.some(x => x.tipo === "followup"), l3.map(x => x.tipo));
+
+  const l4 = montarAtencao({ projetos, contratos: [], compras: [], fluxo: [], propostas, contatosFollowup: [], hoje: HOJE });
+  check("sem registros comerciais: follow-up como antes", l4.length === 1 && l4[0].tipo === "followup", l4);
 }
 
 console.log(`\n${ok} ok, ${fail} falhas`);

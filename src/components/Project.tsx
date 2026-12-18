@@ -16,6 +16,7 @@ import ArquivosProjeto from "./ArquivosProjeto";
 import PrazosProjeto from "./PrazosProjeto";
 import { abaInicialProjeto, lerAbaSalva, salvarAba, abaDaUrl, ABAS_PROJETO } from "@/lib/abas";
 import FollowupProposta from "./FollowupProposta";
+import RegistroComercial from "./RegistroComercial";
 
 // Fase UX: a página do projeto deixa de ser uma rolagem única e passa a ser
 // stepper + cartão de próximo passo + abas guiadas pela etapa. Nenhuma
@@ -214,6 +215,9 @@ export default function Project({ org, p, onSaved, abaInicial }: { org: string; 
         na aba Orçamento — sem módulo próprio. O lembrete no Hoje aponta
         para cá (?aba=orcamento). */}
       {quote && <FollowupProposta org={org} p={p} quote={quote} onRegistrado={() => { loadQuote(); loadTl(); }} />}
+      {/* Registro rápido comercial + próximo passo sugerido: vive na
+        mesma aba, sem funil rígido — funciona com ou sem proposta. */}
+      <RegistroComercial org={org} p={p} quote={quote} onRegistrado={() => { loadQuote(); loadTl(); }} />
       <details style={{ marginTop: 10 }}><summary>Tabela de custos da empresa</summary><div className="g">
         {Object.entries(t.ac).map(([k, v]) => <label key={k} className="m">{k} (R$/m)<DecimalInput value={v} onChange={n => setT({ ...t, ac: { ...t.ac, [k]: n ?? 0 } })} ariaLabel={`${k} em reais por metro`} /></label>)}
         {(["fp", "led", "gav", "mo"] as const).map(k => <label key={k} className="m">{{ fp: "Ferragem premium R$/m", led: "LED R$/m", gav: "Gaveta R$/un", mo: "Fábrica e montagem R$/m" }[k]}<DecimalInput value={t[k]} onChange={n => setT({ ...t, [k]: n ?? 0 })} ariaLabel={{ fp: "Ferragem premium em reais por metro", led: "LED em reais por metro", gav: "Gaveta em reais por unidade", mo: "Fábrica e montagem em reais por metro" }[k]} /></label>)}
