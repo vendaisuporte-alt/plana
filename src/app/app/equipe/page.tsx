@@ -22,7 +22,7 @@ export default function Equipe() {
   const [em, setEm] = useState(""); const [ro, setRo] = useState<keyof typeof ROLES>("vendedor"); const [open, setOpen] = useState(false);
   const dono = isOwner(role);
   const load = async () => {
-    const m = await db().from("memberships").select("user_id,role,email").eq("org_id", org).order("created_at");
+    const m = await db().from("memberships").select("user_id,role,email").eq("org_id", org).order("email");
     if (m.error) { toast(m.error.message, "err"); setL([]); setLoaded(true); return; }
     const data = m.data ?? [];
     const u = data.filter(x => x.email).map(x => ({ email: x.email, role: normalizeRole(x.role) }));
