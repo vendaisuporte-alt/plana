@@ -17,6 +17,7 @@ import PrazosProjeto from "./PrazosProjeto";
 import { abaInicialProjeto, lerAbaSalva, salvarAba, abaDaUrl, ABAS_PROJETO } from "@/lib/abas";
 import FollowupProposta from "./FollowupProposta";
 import RegistroComercial from "./RegistroComercial";
+import ConferenciaExecucao from "./ConferenciaExecucao";
 
 // Fase UX: a página do projeto deixa de ser uma rolagem única e passa a ser
 // stepper + cartão de próximo passo + abas guiadas pela etapa. Nenhuma
@@ -33,7 +34,7 @@ const NEXT: Record<string, { t: string; d: string; tab: string; cta: string }> =
   orcamento: { t: "Enviar a proposta para aprovação", d: "A proposta fica pronta para o cliente aprovar pelo link.", tab: "orcamento", cta: "Ir para o orçamento" },
   aprovado: { t: "Gerar o contrato", d: "Contrato por link e cronograma de pagamentos.", tab: "contrato", cta: "Ir para o contrato" },
   producao: { t: "Acompanhar a produção", d: "Corte, fita, furação, pré-montagem, acabamento e expedição.", tab: "producao", cta: "Ir para a produção" },
-  instalacao: { t: "Confirmar a instalação", d: "Checklist de entrega com fotos e aceite do cliente.", tab: "producao", cta: "Ir para a instalação" },
+  instalacao: { t: "Confirmar a instalação", d: "Recebimento das peças, pendências de obra e checklist de montagem por ambiente.", tab: "producao", cta: "Ir para a instalação" },
   posvenda: { t: "Agendar a revisão de pós-venda", d: "Garantia, satisfação e pedido de indicação.", tab: "financeiro", cta: "Ver o financeiro" },
 };
 
@@ -241,6 +242,9 @@ export default function Project({ org, p, onSaved, abaInicial }: { org: string; 
       <ExportarCorteCloud org={org} projectId={p.id} />
       <div className="card"><Compras org={org} p={p} ev={ev} /></div>
       <div className="card"><Producao org={org} p={p} ev={ev} /></div>
+      {/* Conferência de execução: recebimento, pendências e checklist
+        de montagem por ambiente — mesma aba, sem módulo novo. */}
+      <div className="card"><ConferenciaExecucao org={org} p={p} ev={ev} /></div>
     </div>}
 
     {tab === "financeiro" && <div className="card"><OrcadoReal org={org} p={p} /></div>}
