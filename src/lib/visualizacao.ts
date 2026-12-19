@@ -23,6 +23,13 @@
 
 import { larguraModulo } from "./alertas";
 
+/** Nome de módulo do arquivo vem sem acento ("Aereo", "Balcao",
+ *  "Negociacao"): a exibição corrige os conhecidos, sem mexer no dado. */
+export function acentuarRotulo(nome: string): string {
+  const mapa: Record<string,string> = { aereo:"Aéreo", balcao:"Balcão", negociacao:"Negociação", pecas:"Peças", modulo:"Módulo", armario:"Armário", gaveteiro:"Gaveteiro", torre:"Torre", cozinha:"Cozinha" };
+  return nome.split(/([\s\-_/]+)/).map(w => mapa[w.toLowerCase()] ?? w).join("");
+}
+
 /** Altura da base de um módulo aéreo em relação ao chão (mm): o arquivo
  * não informa a altura de instalação — é uma estimativa, e a tela diz
  * isso. Um aéreo fica suspenso acima do balcão, nunca no piso. */
@@ -105,7 +112,7 @@ export function agruparVisualizacao(parts: VisPart[]): VisAmbiente[] {
     for (const [nome, lista] of mods) {
       const comMedida = lista.filter(temMedida);
       modulos.push({
-        nome,
+        nome: acentuarRotulo(nome),
         ambiente: amb,
         larguraMm: larguraModulo(comMedida),
         alturaMm: alturaModulo(comMedida),

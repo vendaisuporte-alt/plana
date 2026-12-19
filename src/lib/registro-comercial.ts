@@ -54,13 +54,14 @@ export function tipoDoKind(kind?: string | null): TipoAcontecimento | null {
 
 /** Situação comercial simples — classificação leve, não funil. */
 export type SituacaoComercial =
-  | "sem-proposta" | "proposta-enviada" | "aguardando-decisao" | "revisao";
+  | "sem-proposta" | "proposta-enviada" | "aguardando-decisao" | "revisao" | "proposta-aceita";
 
 export const ROTULO_SITUACAO: Record<SituacaoComercial, string> = {
   "sem-proposta": "Sem proposta enviada",
   "proposta-enviada": "Proposta enviada",
   "aguardando-decisao": "Aguardando decisão",
   "revisao": "Revisão da proposta",
+  "proposta-aceita": "Proposta aceita",
 };
 
 /**
@@ -76,6 +77,7 @@ export function derivarSituacao(args: {
   tipo?: TipoAcontecimento | null;
   hoje?: string;
 }): SituacaoComercial {
+  if (args.quoteStatus === "aprovada") return "proposta-aceita";
   if (args.quoteStatus !== "enviada") return "sem-proposta";
   if (args.tipo === "pediu-alteracao") return "revisao";
   const enviadaEm = diaLocal(args.quoteCreatedAt);

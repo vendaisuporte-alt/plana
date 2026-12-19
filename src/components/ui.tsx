@@ -17,7 +17,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toast: ToastFn = useCallback((msg, kind = "ok") => {
     if (timer.current) clearTimeout(timer.current);
-    setT({ msg, kind, id: Date.now() });
+    // Erro técnico do banco (schema cache, relação inexistente, inglês cru
+    // do PostgREST) nunca vai para a tela: o usuário lê português claro.
+    const limpa = kind === "err" && /could not find|schema cache|relationship|does not exist|permission denied|violates|duplicate key|invalid input/i.test(msg)
+      ? "Não foi possível concluir agora. Recarregue a página e tente de novo; se continuar, avise o suporte."
+      : msg;
+    setT({ msg: limpa, kind, id: Date.now() });
     // Erro fica mais tempo na tela (6 s): a mensagem de validação é longa
     // e precisa ser lida. Antes o toast era uma pílula (border-radius
     // 999px) e uma mensagem longa virava um bloco vermelho enorme.

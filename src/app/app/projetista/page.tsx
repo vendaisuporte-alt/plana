@@ -11,7 +11,7 @@ import { conferirAlertas } from "@/lib/alertas";
 import { brl } from "@/lib/pricing";
 import { round2 } from "@/lib/gestao";
 import { plan as cutPlan } from "@/lib/cutting";
-import { resumoPecas } from "@/lib/visualizacao";
+import { resumoPecas, acentuarRotulo } from "@/lib/visualizacao";
 import { diagnosticarImportacaoLegada } from "@/lib/import/legado";
 import type { FerragemArquivo } from "@/lib/montagem3d";
 
@@ -79,7 +79,7 @@ export default function Projetista() {
   const [quote, setQuote] = useState<{ version: number; status: string; total: number } | null>(null);
   const [panelReady, setPanelReady] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
-  const [settingsSaved, setSettingsSaved] = useState(false); // false = tabela 0009 ainda não aplicada ou nunca salva
+  const [settingsSaved, setSettingsSaved] = useState(false); const [settingsErro, setSettingsErro] = useState(false); // tabela existe; sem linha salva = valores de exemplo
   const [savingSettings, setSavingSettings] = useState(false);
   // Foto do ambiente + simulações (ver tipos no topo).
   const [amb, setAmb] = useState<AmbienteFoto | null>(null);
@@ -118,7 +118,8 @@ export default function Projetista() {
   useEffect(() => {
     if (!org) return;
     db().from("projetista_settings").select("data").eq("org_id", org).maybeSingle().then(r => {
-      if (r.error || !r.data?.data || typeof r.data.data !== "object") return;
+      if (r.error) { setSettingsErro(true); return; }
+      if (!r.data?.data || typeof r.data.data !== "object") return;
       const d = r.data.data as Partial<Settings>;
       if (Array.isArray(d.acab) && d.acab.length) { setSettings({ ...DEFAULT_SETTINGS, ...d, acab: d.acab }); setSettingsSaved(true); }
     });
@@ -312,7 +313,7 @@ export default function Projetista() {
     setSavingSettings(true);
     const r = await db().from("projetista_settings").upsert({ org_id: org, data: settings, updated_at: new Date().toISOString() }, { onConflict: "org_id" });
     setSavingSettings(false);
-    if (r.error) { toast(`Não foi possível salvar os custos da empresa: ${r.error.message}. Rode a migration supabase/0009_projetista.sql no Supabase e tente de novo.`, "err"); return; }
+    if (r.error) { toast("Não foi possível salvar os custos da empresa agora. Tente de novo em instantes.", "err"); return; }
     setSettingsSaved(true);
     fr.current?.contentWindow?.postMessage({ t: "settings", settings }, location.origin);
     toast("Custos da empresa salvos. Valem para os próximos projetos.", "ok");
@@ -489,7 +490,7 @@ export default function Projetista() {
       {pid && <Link className="btn s" href={`/app/projetos/${pid}`}>Ver projeto →</Link>}</div>
     {PROJETISTA_LEITOR && <div className="card" style={{ borderLeft: "3px solid var(--acc)" }}>
       <div className="lbl">Leitor de projeto</div>
-      <p className="m">O Projetista lê o arquivo exportado do Promob, SketchUp ou outra ferramenta e mostra o que veio nele — peças, medidas, custos, alertas e o desenho esquemático. Ele não cria projeto e não é um editor de desenho: o projeto em si (cliente, orçamento, produção) continua sendo criado no Plana normalmente. Arquivos nativos .promob/.skp são fechados e entram só como anexo, com a orientação de exportar o XML ou o CSV.</p>
+      <p className="m">O Projetista lê o arquivo exportado do Promob, SketchUp ou outra ferramenta e mostra o que veio nele — peças, medidas, custos, alertas e o desenho esquemático. Ele não cria projeto e não é um editor de desenho: o projeto em si (cliente, orçamento, produção) continua sendo criado no Plan.ia normalmente. Arquivos nativos .promob/.skp são fechados e entram só como anexo, com a orientação de exportar o XML ou o CSV.</p>
     </div>}
     {PROJETISTA_LEITOR && pid && <div className="card">
       <div className="lbl">Importar projeto</div>
@@ -608,7 +609,7 @@ export default function Projetista() {
           <tbody>{[...byAmb.entries()].map(([amb, rows]) => (<>
             <tr key={`h-${amb}`}><td colSpan={8} style={{ fontWeight: 600 }}>{amb} · {rows.length} tipos · {rows.reduce((s, p) => s + (p.qty || 0), 0)} peças · {brl(rows.reduce((s, p) => s + partCost(p), 0))} de material</td></tr>
             {rows.map(p => <tr key={p.id}>
-              <td></td><td>{p.name}</td><td>{p.module}</td><td>{p.material}</td>
+              <td></td><td>{p.name}</td><td>{p.module ? acentuarRotulo(p.module) : p.module}</td><td>{p.material}</td>
               <td>{Math.max(p.length_mm, p.width_mm)} × {Math.min(p.length_mm, p.width_mm)}</td>
               <td>{p.qty}</td><td>{((p.length_mm * p.width_mm / 1e6) * (p.qty || 0)).toFixed(2)}</td><td>{brl(partCost(p))}</td>
             </tr>)}
@@ -635,7 +636,7 @@ export default function Projetista() {
     <div className="card">
       <div className="lbl">Custos e acabamentos da empresa</div>
       <p className="m">Estes valores alimentam a calculadora de custos e o painel acima. Antes eles eram fixos e iguais para todo mundo; agora são os custos reais da sua marcenaria. Valem para os próximos projetos.</p>
-      {!settingsSaved && <p className="warn" style={{ borderLeft: "3px solid var(--bad)", padding: "2px 10px", color: "var(--bad)" }}>Usando os valores de exemplo — a tabela de custos ainda não existe no banco. Rode a migration supabase/0009_projetista.sql no Supabase para salvar os custos da empresa.</p>}
+      {settingsErro ? <p className="warn" style={{ borderLeft: "3px solid var(--bad)", padding: "2px 10px", color: "var(--bad)" }}>Não foi possível ler os custos salvos da empresa — os valores abaixo são de exemplo e não devem ser usados como reais.</p> : !settingsSaved && <p className="warn" style={{ borderLeft: "3px solid var(--bad)", padding: "2px 10px", color: "var(--bad)" }}>Valores de exemplo — ainda não são os custos reais da sua empresa. Ajuste abaixo e salve para valerem nos próximos projetos.</p>}
       <div className="sc"><table>
         <thead><tr><th>Acabamento</th><th>R$/m²</th><th>Tipo</th><th></th></tr></thead>
         <tbody>{settings.acab.map((a, i) => <tr key={i}>

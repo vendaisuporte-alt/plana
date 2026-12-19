@@ -80,14 +80,14 @@ export default function ExportarCorteCloud({ org, projectId }: { org: string; pr
       <div>
         <b>Exportar para CorteCloud — prévia</b>
         <p className="m" style={{ margin: "4px 0 0" }}>
-          Confira o veio e os lados com fita de cada peça. A Plana sabe quantos lados têm fita, não quais — por isso os 4 lados ficam para você confirmar.
+          Confira o veio e os lados com fita de cada peça. O Plan.ia sabe quantos lados têm fita, não quais — por isso os 4 lados ficam para você confirmar.
         </p>
       </div>
       <button className="s" onClick={() => setAberto(false)}>Fechar</button>
     </div>
 
     {carregando || itens === null ? <p className="m">Carregando peças…</p>
-      : !itens.length ? <p className="m">Este projeto ainda não tem peças. Importe o projeto (aba Importar projeto) para a Plana ler as peças antes de exportar.</p>
+      : !itens.length ? <p className="m">Este projeto ainda não tem peças. Importe o projeto (aba Importar projeto) para o Plan.ia ler as peças antes de exportar.</p>
       : <>
         {semColuna && <p className="err">O cadastro de ID no CorteCloud ainda não está ativo — aplique a migration supabase/0021_cortecloud.sql no Supabase.</p>}
         {pendentes.length > 0 && <p className="err">

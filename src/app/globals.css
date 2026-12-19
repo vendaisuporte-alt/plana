@@ -180,14 +180,25 @@ tr.cl{cursor:pointer}tr.cl:hover{background:var(--soft)}td.n,th.n{text-align:rig
  .side{position:static;width:auto;height:auto;transform:none;box-shadow:none;padding:10px 12px;border-right:0;border-bottom:1px solid var(--line);flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px;overflow:visible}
  .side .brand{padding:0 8px 0 0}
  .side .sec{display:none}
- .side .nav{display:flex;flex-wrap:wrap;gap:4px}
- .side .nav a{padding:8px 10px}
+ .side{flex-direction:column;align-items:stretch}
+ .side .nav{display:grid;grid-template-columns:1fr 1fr;gap:4px;width:100%}
+ .side .nav a{padding:8px 10px;min-width:0}
  .side .who{display:none}
  .main .w{padding:22px 16px 48px}
  .topbar{padding:10px 16px;flex-wrap:wrap}
  .topbar .crumb{display:none}
  .search{max-width:none}
  h1{font-size:24px}
- .sc table{min-width:640px}
+ .sc{overflow-x:visible}
+ .sc table{min-width:0;width:100%}
+ th,td{padding:8px 6px;white-space:normal;overflow-wrap:anywhere}
+ td input,td select{min-width:0;padding:7px 8px}
+ .tabs{flex-wrap:wrap;gap:6px 16px;overflow-x:visible}
+ .stepper{flex-wrap:wrap;overflow-x:visible}
+ .stepper .st{min-width:64px;flex:1 1 64px}
+ .materiais-topo{grid-template-columns:1fr}
+ .card{padding:16px 14px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.materiais-topo{grid-template-columns:1fr auto auto}

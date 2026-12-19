@@ -212,8 +212,8 @@ export function Producao({ org, p, ev }: { org: string; p: any; ev: Ev }) {
   async function set(x: any, o: any) { await db().from("production_tasks").update({ ...o, updated_at: new Date().toISOString() }).eq("id", x.id); if (o.status) await ev("producao", `${x.etapa}: ${o.status}`); load(); }
   const feitas = t.filter(x => x.status === "feito").length, horas = t.reduce((s, x) => s + Number(x.horas ?? 0), 0);
   return <div>
-    <p><b>Produção</b> <span className="m">{t.length ? `${feitas}/${t.length} etapas, ${horas} h` : "não iniciada"}</span></p>
-    {!t.length ? <p><button onClick={start}>Iniciar produção</button></p> : t.map(x => <div key={x.id} className="g" style={{ marginTop: 6, alignItems: "center" }}>
+    <p><b>Produção</b> <span className="m">{t.length ? `${feitas}/${t.length} etapas, ${horas} h` : ["instalacao", "posvenda"].includes(p.stage) ? "etapas não registradas — o projeto já está em Instalação" : "não iniciada"}</span></p>
+    {!t.length ? <p><button onClick={start}>{["instalacao", "posvenda"].includes(p.stage) ? "Registrar etapas de produção" : "Iniciar produção"}</button></p> : t.map(x => <div key={x.id} className="g" style={{ marginTop: 6, alignItems: "center" }}>
       <b>{x.etapa}</b>
       <select value={x.status} onChange={e => set(x, { status: e.target.value })}><option value="pendente">Pendente</option><option value="andamento">Em andamento</option><option value="feito">Feito</option></select>
       <input placeholder="Horas" defaultValue={x.horas ?? 0} onBlur={e => set(x, { horas: n2(e.target.value) })} /></div>)}
