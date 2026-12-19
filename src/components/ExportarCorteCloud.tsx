@@ -26,12 +26,20 @@ export default function ExportarCorteCloud({ org, projectId }: { org: string; pr
   async function abrir() {
     setAberto(true); setCarregando(true);
     const [pr, mt] = await Promise.all([
-      db().from("parts").select("id,name,module,material,material_id,length_mm,width_mm,qty,edges")
+      db().from("parts").select("id,name,module,material,material_id,length_mm,width_mm,qty,edges,cortecloud_fitas,cortecloud_veio")
         .eq("project_id", projectId).order("module").order("name"),
       db().from("materials").select("id,name,cortecloud_id").eq("org_id", org).eq("active", true),
     ]);
     setCarregando(false);
-    if (pr.error) { toast(pr.error.message, "err"); setItens([]); return; }
+    let pecas = pr.data ?? [];
+    if (pr.error) {
+      // Sem a migration 0023 as colunas de confirmação não existem:
+      // abre sem persistência em vez de quebrar a prévia.
+      const r = await db().from("parts").select("id,name,module,material,material_id,length_mm,width_mm,qty,edges")
+        .eq("project_id", projectId).order("module").order("name");
+      if (r.error) { toast(r.error.message, "err"); setItens([]); return; }
+      pecas = r.data ?? [];
+    }
     // Sem a migration 0021 a coluna cortecloud_id não existe: a prévia
     // ainda abre (tudo como sem mapeamento) e avisa o que falta aplicar.
     let materiais = mt.data ?? [];
@@ -40,13 +48,21 @@ export default function ExportarCorteCloud({ org, projectId }: { org: string; pr
       const r = await db().from("materials").select("id,name").eq("org_id", org).eq("active", true);
       materiais = (r.data ?? []).map((m: any) => ({ ...m, cortecloud_id: null }));
     } else setSemColuna(false);
-    setItens(prepararExportacaoCorteCloud(pr.data ?? [], materiais));
+    setItens(prepararExportacaoCorteCloud(pecas, materiais));
   }
 
   const upd = (chave: string, patch: Partial<ItemPreviaCorteCloud>) =>
     setItens(xs => (xs ?? []).map(x => (x.chave === chave ? { ...x, ...patch } : x)));
+  // Persiste a confirmação na peça (migration 0023) para reabrir a
+  // prévia como o usuário deixou. Falha silenciosa sem a migration.
+  const salvar = (it: ItemPreviaCorteCloud, patch: Partial<ItemPreviaCorteCloud>) => {
+    const novo = { ...it, ...patch };
+    upd(it.chave, patch);
+    db().from("parts").update({ cortecloud_fitas: novo.fitas, cortecloud_veio: novo.veio })
+      .eq("id", it.chave).then(() => { }, () => { });
+  };
   const updFita = (it: ItemPreviaCorteCloud, lado: LadoFita, valor: boolean) =>
-    upd(it.chave, { fitas: { ...it.fitas, [lado]: valor } });
+    salvar(it, { fitas: { ...it.fitas, [lado]: valor } });
 
   const pendentes = (itens ?? []).filter(x => x.pendencia);
   const totalPecas = (itens ?? []).reduce((s, x) => s + x.quantidade, 0);
@@ -105,7 +121,7 @@ export default function ExportarCorteCloud({ org, projectId }: { org: string; pr
               {it.pendencia && <span><span className="tag r">{it.pendencia}</span></span>}
               <div className="g" style={{ marginTop: 6 }}>
                 <label className="m">Veio
-                  <select value={it.veio} onChange={e => upd(it.chave, { veio: e.target.value as VeioCorteCloud })}>
+                  <select value={it.veio} onChange={e => salvar(it, { veio: e.target.value as VeioCorteCloud })}>
                     {VEIOS.map(v => <option key={v.valor} value={v.valor}>{v.rotulo}</option>)}
                   </select>
                 </label>

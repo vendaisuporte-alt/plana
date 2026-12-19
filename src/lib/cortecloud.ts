@@ -46,6 +46,10 @@ export type PecaPlana = {
   width_mm?: number | null;
   qty?: number | null;
   edges?: string | null;
+  // Confirmação salva na prévia (migration 0023): lados de fita e veio
+  // escolhidos pelo usuário, para reabrir a prévia como ele deixou.
+  cortecloud_fitas?: Partial<FitasCorteCloud> | null;
+  cortecloud_veio?: string | null;
 };
 
 // Material cadastrado na Plana (tabela materials).
@@ -158,7 +162,15 @@ export function prepararExportacaoCorteCloud(
     const comprimento = Number(p.length_mm) || 0;
     const largura = Number(p.width_mm) || 0;
     const quantidade = Math.round(Number(p.qty) || 0);
-    const { fitas, lados } = fitasDoArquivo(p.edges);
+    const doArquivo = fitasDoArquivo(p.edges);
+    const lados = doArquivo.lados;
+    // Marcação salva na prévia vence a inferência do arquivo original.
+    const salvas = p.cortecloud_fitas;
+    const fitas: FitasCorteCloud = salvas && typeof salvas === "object"
+      ? { c1: !!salvas.c1, c2: !!salvas.c2, l1: !!salvas.l1, l2: !!salvas.l2 }
+      : doArquivo.fitas;
+    const veioSalvo = VEIOS.some(v => v.valor === p.cortecloud_veio)
+      ? (p.cortecloud_veio as VeioCorteCloud) : "sem_veio";
     let pendencia: string | null = null;
     if (!(comprimento > 0 && largura > 0)) pendencia = "sem medidas de corte válidas";
     else if (!(quantidade > 0)) pendencia = "quantidade inválida";
@@ -174,7 +186,7 @@ export function prepararExportacaoCorteCloud(
       materialCorteCloudId: ccId,
       mapeado: ccId != null,
       pendencia,
-      veio: "sem_veio" as VeioCorteCloud,
+      veio: veioSalvo,
       fitas,
       ladosFitaArquivo: lados,
     };
