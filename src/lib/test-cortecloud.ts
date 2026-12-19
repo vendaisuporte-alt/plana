@@ -114,5 +114,16 @@ const pecas: PecaPlana[] = [
 check("lista vazia não gera arquivo", gerarArquivoCorteCloud([]).arquivo === null);
 check("prévia vazia", prepararExportacaoCorteCloud([], materiais).length === 0);
 
+// 8 · Confirmação salva na prévia (fitas/veio) vence o arquivo original.
+{
+  const prev = prepararExportacaoCorteCloud(
+    [{ id: "pz", name: "Porta", module: "Aéreo", material_id: "mat-branco", length_mm: 696, width_mm: 396, qty: 2, edges: "1 lado(s) com fita", cortecloud_fitas: { c1: true, c2: true, l1: true, l2: true }, cortecloud_veio: "a_favor_da_largura" }],
+    materiais,
+  );
+  check("fitas salvas restauradas", contarFitas(prev[0].fitas) === 4, prev[0]);
+  check("veio salvo restaurado", prev[0].veio === "a_favor_da_largura", prev[0]);
+  check("contagem do arquivo preservada p/ conferência", prev[0].ladosFitaArquivo === 1, prev[0]);
+}
+
 console.log(`\n${ok} ok, ${fail} falhou(ram)`);
 if (fail) process.exit(1);
