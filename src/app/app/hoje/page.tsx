@@ -40,7 +40,7 @@ export default function Hoje() {
   // Todas as propostas + aditivos aprovados: o resumo do Funil soma o
   // valor CALCULADO de cada projeto (proposta + aditivos), nunca o
   // projects.value cru, que já guardou valor estimado digitado à mão.
-  const [qsAll, setQsAll] = useState<any[]>([]); const [adsAll, setAdsAll] = useState<any[]>([]);
+  const [qsAll, setQsAll] = useState<any[]>([]); const [adsAll, setAdsAll] = useState<any[]>([]); const [carregado, setCarregado] = useState(false);
   useEffect(() => { if (!org) return; (async () => {
     // Sem a migration 0016 a coluna delivery_date não existe e a consulta
     // com ela falha — cai para a consulta antiga (só a desejada) e a tela
@@ -88,6 +88,9 @@ export default function Hoje() {
       const j2 = await db().from("fin_entries").select("id,descricao,vencimento,pago_em,forma").eq("org_id", org).eq("kind", "saida").not("pago_em", "is", null);
       if (!j2.error) setPagosFixos((j2.data ?? []) as PagamentoCustoFixo[]);
     }
+    // Só libera a tela com TODAS as consultas prontas: antes o contador
+    // do subtítulo mudava sozinho (8 -> 6) conforme cada consulta chegava.
+    setCarregado(true);
   })(); }, [org]);
 
   // "Hoje" em data LOCAL (hojeLocal), nunca UTC: o hoje() de gestao usa
@@ -135,12 +138,12 @@ export default function Hoje() {
   // ordem variava entre carregamentos (achado do teste de 6 dez 2026).
   const agenda = useMemo(() => montarAgenda({ projetos: ps ?? [], fluxo: fluxoHoje, hoje: hojeD }), [ps, fluxoHoje, hojeD]);
 
-  if (!ready || !ps) return <div className="w"><Skeleton lines={5} /></div>;
+  if (!ready || !ps || !carregado) return <div className="w"><Skeleton lines={5} /></div>;
   const dataHoje = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   return <div className="w">
-    <div className="ph"><div><h1>Hoje</h1><p style={{ textTransform: "capitalize" }}>{dataHoje} · {resumoHoje({ n: atencao.length, erro: !!err })}</p></div>
+    <div className="ph"><div><h1>Hoje</h1><p>{dataHoje.charAt(0).toUpperCase() + dataHoje.slice(1)} · {resumoHoje({ n: atencao.length, erro: !!err })}</p></div>
       <Link href="/app/projetos/novo" className="btn">+ Novo projeto</Link></div>
-    {err && <p className="err">Erro ao carregar: {err}</p>}
+    {err && <p className="err">Não foi possível carregar tudo agora. Recarregue a página.</p>}
 
     <div className="card"><h3>Atenção agora</h3>
       {err ? <p className="m">Não foi possível verificar as pendências — recarregue a página.</p>

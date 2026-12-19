@@ -112,7 +112,8 @@ export default function Materiais() {
 
   if (!l) return <Skeleton />;
   return <div>
-    <div className="g" style={{ gridTemplateColumns: "1fr auto auto" }}>
+    <h1>Materiais</h1>
+    <div className="g materiais-topo">
       <input placeholder="Buscar material…" value={busca} onChange={e => setBusca(e.target.value)} />
       <button className="s" onClick={() => setNf(v => !v)}>{nf ? "Fechar leitura de NF" : "Ler nota fiscal"}</button>
       <button onClick={() => setOpen(true)}>+ Novo material</button>
